@@ -173,6 +173,8 @@ function applyPreferences() {
   document.documentElement.style.setProperty("--accent", palette.dark);
   document.documentElement.style.setProperty("--accent-strong", adjustColor(palette.dark, -18));
   document.documentElement.style.setProperty("--accent-soft", palette.light);
+  document.documentElement.style.setProperty("--study-summary-text", contrastTextColor(palette.dark));
+  document.documentElement.style.setProperty("--study-summary-button-text", contrastTextColor(palette.light));
   document.querySelectorAll("[data-theme-choice]").forEach((button) => {
     button.classList.toggle("active", button.dataset.themeChoice === state.preferences.theme);
   });
@@ -194,6 +196,17 @@ function adjustColor(hex, amount) {
     (number & 255) + amount,
   ].map((channel) => Math.max(0, Math.min(255, channel)).toString(16).padStart(2, "0"));
   return `#${channels.join("")}`;
+}
+
+function contrastTextColor(hex) {
+  const number = parseInt(hex.slice(1), 16);
+  const channels = [(number >> 16) & 255, (number >> 8) & 255, number & 255]
+    .map((channel) => {
+      const value = channel / 255;
+      return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+    });
+  const luminance = 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2];
+  return luminance > 0.179 ? "#000000" : "#ffffff";
 }
 
 function renderPaletteGrid() {
