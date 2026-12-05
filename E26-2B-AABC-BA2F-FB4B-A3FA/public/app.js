@@ -1,12 +1,12 @@
-const STORAGE_KEYS = {
-  categories: "memora.categories.v1",
-  cards: "memora.cards.v1",
-  preferences: "memora.preferences.v1",
-};
-
+const STORAGE_KEYS = { preferences: "memora.preferences.v1" };
 const API = {
-  status: "/api/status",
+  me: "/api/me",
+  categories: "/api/categories",
+  decks: "/api/decks",
+  cards: "/api/cards",
+  due: "/api/cards/due",
   discordLogin: "/api/auth/discord",
+  logout: "/api/auth/logout",
 };
 
 const PALETTES = [
@@ -21,45 +21,33 @@ const PALETTES = [
   { id: "preto", name: "Preto no claro", dark: "#202020", light: "#777777" },
 ];
 
-const defaultCategories = [
-  { id: "geral", name: "Geral", color: "#7f2146", icon: "book" },
-  { id: "portugues", name: "Português", color: "#653b8d", icon: "language" },
-  { id: "biologia", name: "Biologia", color: "#276749", icon: "science" },
-];
-
-const defaultCards = [
-  { id: "c1", front: "Qual é a função principal dos mitocôndrios?", back: "Produzir energia por meio da respiração celular.", categoryId: "biologia", nextReviewAt: new Date().toISOString(), intervalDays: 0, ease: 2.5 },
-  { id: "c2", front: "O que é uma orações subordinada?", back: "Uma oração que depende sintaticamente de outra oração.", categoryId: "portugues", nextReviewAt: new Date().toISOString(), intervalDays: 0, ease: 2.5 },
-  { id: "c3", front: "Como se define autotextualidade?", back: "É a relação de um texto consigo mesmo ou com outros textos do mesmo autor.", categoryId: "portugues", nextReviewAt: new Date().toISOString(), intervalDays: 0, ease: 2.5 },
-  { id: "c4", front: "Qual molécula contém a informação genética?", back: "O DNA.", categoryId: "biologia", nextReviewAt: new Date().toISOString(), intervalDays: 0, ease: 2.5 },
-  { id: "c5", front: "Em que consistem mapas mentais?", back: "Organizam ideias por relações visuais e hierarquias.", categoryId: "geral", nextReviewAt: new Date().toISOString(), intervalDays: 0, ease: 2.5 },
-  { id: "c6", front: "Qual é a fórmula da velocidade média?", back: "Deslocamento dividido pelo tempo.", categoryId: "geral", nextReviewAt: new Date().toISOString(), intervalDays: 0, ease: 2.5 },
-];
-
 const state = {
-  categories: readStorage(STORAGE_KEYS.categories, defaultCategories),
-  cards: readStorage(STORAGE_KEYS.cards, defaultCards),
-  preferences: readStorage(STORAGE_KEYS.preferences, { theme: "dark", palette: "bordo" }),
+  authenticated: false,
+  user: null,
+  categories: [],
+  decks: [],
+  cards: [],
+  dueIds: [],
+  preferences: readPreferences(),
   activeCategory: "all",
   search: "",
   pages: {},
   importItems: [],
   studyQueue: [],
   studyIndex: 0,
+  addToDeckId: null,
+  editCardId: null,
 };
 
-function readStorage(key, fallback) {
+function readPreferences() {
   try {
-    const value = localStorage.getItem(key);
-    return value ? JSON.parse(value) : structuredClone(fallback);
+    return JSON.parse(localStorage.getItem(STORAGE_KEYS.preferences)) || { theme: "dark", palette: "bordo" };
   } catch {
-    return structuredClone(fallback);
+    return { theme: "dark", palette: "bordo" };
   }
 }
 
-function saveState() {
-  localStorage.setItem(STORAGE_KEYS.categories, JSON.stringify(state.categories));
-  localStorage.setItem(STORAGE_KEYS.cards, JSON.stringify(state.cards));
+function savePreferences() {
   localStorage.setItem(STORAGE_KEYS.preferences, JSON.stringify(state.preferences));
 }
 
@@ -72,12 +60,83 @@ function escapeHtml(value) {
     .replaceAll("'", "&#039;");
 }
 
-function makeId(prefix) {
-  return `${prefix}-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+function normalizeCard(card) {
+  return {
+    id: card.id,
+    deckId: card.deck_id || card.deckId,
+    categoryId: card.category_id || card.categoryId,
+    front: card.front,
+    back: card.back,
+    createdAt: card.created_at || card.createdAt,
+    lastReviewedAt: card.last_reviewed_at || card.lastReviewedAt,
+    nextReviewAt: card.next_review_at || card.nextReviewAt,
+    intervalDays: Number(card.interval_days ?? card.intervalDays ?? 0),
+    easeFactor: Number(card.ease_factor ?? card.easeFactor ?? 2.5),
+    reviewCount: Number(card.review_count ?? card.reviewCount ?? 0),
+    deckName: card.deck_name || card.deckName || "",
+    categoryName: card.category_name || card.categoryName || "",
+    categoryColor: card.category_color || card.categoryColor || "#7f2146",
+    categoryIcon: card.category_icon || card.categoryIcon || "book",
+  };
 }
 
-function getCategory(categoryId) {
-  return state.categories.find((category) => category.id === categoryId) || state.categories[0];
+function normalizeDeck(deck) {
+  return {
+    id: deck.id,
+    name: deck.name,
+    categoryId: deck.category_id || deck.categoryId,
+    categoryName: deck.category_name || deck.categoryName || "",
+    categoryColor: deck.category_color || deck.categoryColor || "#7f2146",
+    categoryIcon: deck.category_icon || deck.categoryIcon || "book",
+    cardCount: Number(deck.card_count ?? deck.cardCount ?? 0),
+    createdAt: deck.created_at || deck.createdAt,
+  };
+}
+
+async function apiRequest(path, { method = "GET", body } = {}) {
+  const headers = { Accept: "application/json" };
+  const options = { method, headers, credentials: "same-origin" };
+  if (body !== undefined) {
+    headers["Content-Type"] = "application/json";
+    headers["X-Memora-CSRF"] = "1";
+    options.body = JSON.stringify(body);
+  } else if (method !== "GET") {
+    headers["X-Memora-CSRF"] = "1";
+  }
+  const response = await fetch(path, options);
+  let data;
+  try {
+    data = await response.json();
+  } catch {
+    throw new Error("O servidor retornou uma resposta inválida.");
+  }
+  if (!response.ok) {
+    if (response.status === 401) {
+      state.authenticated = false;
+      state.user = null;
+      state.categories = [];
+      state.decks = [];
+      state.cards = [];
+      state.dueIds = [];
+      renderAuthState();
+      refreshAll();
+    }
+    throw new Error(data.message || apiErrorMessage(data.error, response.status));
+  }
+  return data;
+}
+
+function apiErrorMessage(code, status) {
+  const messages = {
+    category_not_found: "A categoria não existe ou não pertence à sua conta.",
+    deck_not_found: "O conjunto não existe ou não pertence à sua conta.",
+    category_has_decks: "Mova ou exclua os conjuntos antes de excluir esta categoria.",
+    deck_requires_1_to_500_cards: "O conjunto precisa conter entre 1 e 500 cartões.",
+    invalid_card_content: "Todos os cartões precisam ter pergunta e resposta.",
+    invalid_rating: "Avaliação inválida.",
+    csrf: "A solicitação expirou. Atualize a página e tente novamente.",
+  };
+  return messages[code] || `Não foi possível concluir a operação (HTTP ${status}).`;
 }
 
 function toast(message) {
@@ -86,7 +145,7 @@ function toast(message) {
   item.className = "toast";
   item.textContent = message;
   region.appendChild(item);
-  window.setTimeout(() => item.remove(), 3200);
+  window.setTimeout(() => item.remove(), 3500);
 }
 
 function openDialog(dialog) {
@@ -98,14 +157,6 @@ function closeDialogFromButton(button) {
   if (dialog) dialog.close();
 }
 
-function populateCategorySelects() {
-  const options = state.categories.map((category) =>
-    `<option value="${escapeHtml(category.id)}">${escapeHtml(category.name)}</option>`
-  ).join("");
-  document.getElementById("manualCategory").innerHTML = options;
-  document.getElementById("importCategory").innerHTML = options;
-}
-
 function applyPreferences() {
   document.body.dataset.theme = state.preferences.theme;
   document.body.dataset.palette = state.preferences.palette;
@@ -113,33 +164,34 @@ function applyPreferences() {
   document.documentElement.style.setProperty("--accent", palette.dark);
   document.documentElement.style.setProperty("--accent-strong", adjustColor(palette.dark, -18));
   document.documentElement.style.setProperty("--accent-soft", palette.light);
-
   document.querySelectorAll("[data-theme-choice]").forEach((button) => {
     button.classList.toggle("active", button.dataset.themeChoice === state.preferences.theme);
   });
   document.querySelectorAll("[data-palette-choice]").forEach((button) => {
     button.classList.toggle("active", button.dataset.paletteChoice === state.preferences.palette);
   });
-  document.querySelector('meta[name="theme-color"]').setAttribute("content",
-    state.preferences.theme === "dark" ? "#171218" : "#f7f2f5");
-  saveState();
+  document.querySelector('meta[name="theme-color"]').setAttribute(
+    "content", state.preferences.theme === "dark" ? "#171218" : "#f7f2f5"
+  );
+  savePreferences();
 }
 
 function adjustColor(hex, amount) {
   const value = hex.replace("#", "");
   const number = parseInt(value, 16);
-  const red = Math.max(0, Math.min(255, (number >> 16) + amount));
-  const green = Math.max(0, Math.min(255, ((number >> 8) & 255) + amount));
-  const blue = Math.max(0, Math.min(255, (number & 255) + amount));
-  return `#${[red, green, blue].map((channel) => channel.toString(16).padStart(2, "0")).join("")}`;
+  const channels = [
+    (number >> 16) + amount,
+    ((number >> 8) & 255) + amount,
+    (number & 255) + amount,
+  ].map((channel) => Math.max(0, Math.min(255, channel)).toString(16).padStart(2, "0"));
+  return `#${channels.join("")}`;
 }
 
 function renderPaletteGrid() {
   const grid = document.getElementById("paletteGrid");
   grid.innerHTML = PALETTES.map((palette) => `
     <button class="palette-option" type="button" data-palette-choice="${palette.id}" aria-label="${escapeHtml(palette.name)}">
-      <span style="background:${palette.dark}" title="${escapeHtml(palette.name)}"></span>
-      <span style="background:${palette.light}" title="${escapeHtml(palette.name)}"></span>
+      <span style="background:${palette.dark}"></span><span style="background:${palette.light}"></span>
     </button>
   `).join("");
   grid.querySelectorAll("[data-palette-choice]").forEach((button) => {
@@ -150,96 +202,185 @@ function renderPaletteGrid() {
   });
 }
 
+function renderAuthState() {
+  const profile = document.getElementById("discordProfile");
+  const username = document.getElementById("discordUsername");
+  const userId = document.getElementById("discordUserId");
+  const avatar = document.getElementById("discordAvatar");
+  if (state.authenticated && state.user) {
+    username.textContent = state.user.username || "Usuário Discord";
+    userId.textContent = state.user.userId || "Discord";
+    avatar.innerHTML = state.user.avatar ? `<img src="${escapeHtml(state.user.avatar)}" alt="">` : "";
+    if (!state.user.avatar) avatar.textContent = (state.user.username || "U").charAt(0).toUpperCase();
+    profile.href = "#logout";
+    profile.title = "Encerrar sessão Discord";
+    document.getElementById("createButton").disabled = false;
+    document.getElementById("categoriesButton").disabled = false;
+    document.getElementById("startStudyButton").disabled = state.dueIds.length === 0;
+  } else {
+    username.textContent = "Entrar com Discord";
+    userId.textContent = "Login necessário";
+    avatar.textContent = "D";
+    profile.href = API.discordLogin;
+    profile.title = "Entrar com Discord";
+    document.getElementById("createButton").disabled = true;
+    document.getElementById("categoriesButton").disabled = true;
+    document.getElementById("startStudyButton").disabled = true;
+  }
+}
+
+async function loadLibrary() {
+  const [categoryData, deckData, cardData, dueData] = await Promise.all([
+    apiRequest(API.categories),
+    apiRequest(API.decks),
+    apiRequest(API.cards),
+    apiRequest(API.due),
+  ]);
+  state.categories = categoryData.categories || [];
+  state.decks = (deckData.decks || []).map(normalizeDeck);
+  state.cards = (cardData.cards || []).map(normalizeCard);
+  state.dueIds = (dueData.cards || []).map((card) => card.id);
+  refreshAll();
+}
+
+async function initializeAuth() {
+  try {
+    const data = await apiRequest(API.me);
+    state.authenticated = true;
+    state.user = data.user;
+    renderAuthState();
+    await loadLibrary();
+  } catch (error) {
+    if (error.message.includes("HTTP 401")) {
+      state.authenticated = false;
+      state.user = null;
+      state.categories = [];
+      state.decks = [];
+      state.cards = [];
+      state.dueIds = [];
+      refreshAll();
+      renderAuthState();
+      return;
+    }
+    toast(error.message);
+  }
+}
+
+function populateCategorySelects() {
+  const options = state.categories.map((category) =>
+    `<option value="${escapeHtml(category.id)}">${escapeHtml(category.name)}</option>`
+  ).join("");
+  const placeholder = state.categories.length ? "" : `<option value="">Crie uma categoria primeiro</option>`;
+  document.getElementById("manualCategory").innerHTML = placeholder + options;
+  document.getElementById("importCategory").innerHTML = placeholder + options;
+}
+
 function renderCategoryTabs() {
   const tabs = document.getElementById("categoryTabs");
-  const allCount = state.cards.length;
-  let html = `<button class="category-tab${state.activeCategory === "all" ? " active" : ""}" type="button" data-category="all">Todos · ${allCount}</button>`;
+  if (!state.authenticated) {
+    tabs.innerHTML = "";
+    return;
+  }
+  let html = `<button class="category-tab${state.activeCategory === "all" ? " active" : ""}" type="button" data-category="all">Todas · ${state.decks.length}</button>`;
   html += state.categories.map((category) => {
-    const count = state.cards.filter((card) => card.categoryId === category.id).length;
+    const count = state.decks.filter((deck) => deck.categoryId === category.id).length;
     return `<button class="category-tab${state.activeCategory === category.id ? " active" : ""}" type="button" data-category="${escapeHtml(category.id)}">${escapeHtml(category.name)} · ${count}</button>`;
   }).join("");
   tabs.innerHTML = html;
-  tabs.querySelectorAll("[data-category]").forEach((button) => {
-    button.addEventListener("click", () => {
-      state.activeCategory = button.dataset.category;
-      renderCategoryTabs();
-      renderDeckGroups();
-    });
-  });
+  tabs.querySelectorAll("[data-category]").forEach((button) => button.addEventListener("click", () => {
+    state.activeCategory = button.dataset.category;
+    renderCategoryTabs();
+    renderDeckGroups();
+  }));
 }
 
-function filteredCards() {
+function cardsForDeck(deckId) {
   const query = state.search.trim().toLowerCase();
-  return state.cards.filter((card) => {
-    const matchesCategory = state.activeCategory === "all" || card.categoryId === state.activeCategory;
-    const matchesSearch = !query || card.front.toLowerCase().includes(query) || card.back.toLowerCase().includes(query);
-    return matchesCategory && matchesSearch;
-  });
+  return state.cards.filter((card) => card.deckId === deckId &&
+    (!query || card.front.toLowerCase().includes(query) || card.back.toLowerCase().includes(query)));
 }
 
 function renderDeckGroups() {
   const container = document.getElementById("deckGroups");
-  const cards = filteredCards();
-  if (!cards.length) {
-    container.innerHTML = `<div class="empty-state"><strong>Nenhum cartão encontrado</strong><span>Crie um cartão ou ajuste o filtro da pesquisa.</span></div>`;
+  if (!state.authenticated) {
+    container.innerHTML = `<div class="empty-state"><strong>Entre para acessar sua biblioteca</strong><span>Seus conjuntos e cartões ficam vinculados à sua conta Discord.</span></div>`;
+    return;
+  }
+  const decks = state.decks.filter((deck) =>
+    (state.activeCategory === "all" || deck.categoryId === state.activeCategory) &&
+    (!state.search.trim() || deck.name.toLowerCase().includes(state.search.trim().toLowerCase()) ||
+      cardsForDeck(deck.id).length > 0)
+  );
+  if (!decks.length) {
+    container.innerHTML = `<div class="empty-state"><strong>Nenhum conjunto encontrado</strong><span>Crie um conjunto com cartões ou ajuste os filtros.</span></div>`;
     return;
   }
 
-  const grouped = new Map();
-  cards.forEach((card) => {
-    const category = getCategory(card.categoryId);
-    if (!grouped.has(category.id)) grouped.set(category.id, { category, cards: [] });
-    grouped.get(category.id).cards.push(card);
-  });
-
   container.innerHTML = "";
-  grouped.forEach(({ category, cards: categoryCards }) => {
+  decks.forEach((deck) => {
+    const category = state.categories.find((item) => item.id === deck.categoryId);
+    const deckCards = cardsForDeck(deck.id);
     const pageSize = 5;
-    const page = state.pages[category.id] || 0;
-    const pageCount = Math.max(1, Math.ceil(categoryCards.length / pageSize));
-    const safePage = Math.min(page, pageCount - 1);
-    state.pages[category.id] = safePage;
-    const start = safePage * pageSize;
-    const visible = categoryCards.slice(start, start + pageSize);
-
+    const pageCount = Math.max(1, Math.ceil(deckCards.length / pageSize));
+    const currentPage = Math.min(state.pages[deck.id] || 0, pageCount - 1);
+    state.pages[deck.id] = currentPage;
+    const visibleCards = deckCards.slice(currentPage * pageSize, currentPage * pageSize + pageSize);
     const section = document.createElement("section");
     section.className = "deck-section";
     section.innerHTML = `
       <div class="deck-heading">
-        <h3><span aria-hidden="true">${iconGlyph(category.icon)}</span>${escapeHtml(category.name)}</h3>
+        <div class="deck-title">
+          <h3>${escapeHtml(deck.name)}</h3>
+          <span class="deck-category" style="--category-color:${escapeHtml(category?.color || deck.categoryColor)}">
+            ${iconGlyph(category?.icon || deck.categoryIcon)} ${escapeHtml(category?.name || deck.categoryName)}
+          </span>
+          <span class="deck-count">${deck.cardCount} ${deck.cardCount === 1 ? "cartão" : "cartões"}</span>
+        </div>
         <div class="deck-heading-actions">
-          <button class="button button-secondary" type="button" data-study-category="${escapeHtml(category.id)}">Estudar</button>
+          <button class="button button-secondary" type="button" data-study-deck="${escapeHtml(deck.id)}">Estudar</button>
+          <button class="button button-secondary" type="button" data-add-deck="${escapeHtml(deck.id)}">Adicionar</button>
+          <button class="button button-secondary" type="button" data-rename-deck="${escapeHtml(deck.id)}">Renomear</button>
+          <button class="button button-secondary" type="button" data-delete-deck="${escapeHtml(deck.id)}">Excluir conjunto</button>
         </div>
       </div>
       <div class="deck-grid">
-        ${visible.map((card) => {
-          const globalIndex = state.cards.findIndex((item) => item.id === card.id) + 1;
-          return `<button class="deck-card" type="button" data-card-id="${escapeHtml(card.id)}" style="--category-color:${escapeHtml(category.color)}">
-            <span class="deck-card-index">Cartão ${String(globalIndex).padStart(2, "0")}</span>
-            <strong>${escapeHtml(card.front)}</strong>
+        ${visibleCards.length ? visibleCards.map((card, index) => `
+          <article class="deck-card" style="--category-color:${escapeHtml(category?.color || deck.categoryColor)}">
+            <span class="deck-card-index">Cartão ${currentPage * pageSize + index + 1}</span>
+            <button class="deck-card-open" type="button" data-study-card="${escapeHtml(card.id)}">${escapeHtml(card.front)}</button>
             <span class="deck-card-meta">${nextReviewLabel(card.nextReviewAt)}</span>
-          </button>`;
-        }).join("")}
+            <div class="card-actions">
+              <button type="button" data-edit-card="${escapeHtml(card.id)}">Editar</button>
+              <button type="button" data-delete-card="${escapeHtml(card.id)}">Excluir</button>
+            </div>
+          </article>
+        `).join("") : `<div class="empty-state deck-empty">Este conjunto ainda não tem cartões.</div>`}
       </div>
-      ${pageCount > 1 ? `<div class="deck-pagination" aria-label="Páginas do baralho">${Array.from({ length: pageCount }, (_, index) =>
-        `<button type="button" class="${index === safePage ? "active" : ""}" data-page="${index}" data-category-page="${escapeHtml(category.id)}" aria-label="Página ${index + 1}">${index + 1}</button>`
+      ${pageCount > 1 ? `<div class="deck-pagination">${Array.from({ length: pageCount }, (_, index) =>
+        `<button type="button" class="${index === currentPage ? "active" : ""}" data-deck-page="${escapeHtml(deck.id)}" data-page="${index}" aria-label="Página ${index + 1}">${index + 1}</button>`
       ).join("")}</div>` : ""}
     `;
     container.appendChild(section);
   });
 
-  container.querySelectorAll("[data-card-id]").forEach((button) => {
-    button.addEventListener("click", () => openStudy([button.dataset.cardId], 0));
-  });
-  container.querySelectorAll("[data-study-category]").forEach((button) => {
-    button.addEventListener("click", () => openCategoryStudy(button.dataset.studyCategory));
-  });
-  container.querySelectorAll("[data-category-page]").forEach((button) => {
-    button.addEventListener("click", () => {
-      state.pages[button.dataset.categoryPage] = Number(button.dataset.page);
-      renderDeckGroups();
-    });
-  });
+  container.querySelectorAll("[data-study-card]").forEach((button) =>
+    button.addEventListener("click", () => openStudy([button.dataset.studyCard])));
+  container.querySelectorAll("[data-study-deck]").forEach((button) =>
+    button.addEventListener("click", () => openStudy(state.cards.filter((card) => card.deckId === button.dataset.studyDeck).map((card) => card.id))));
+  container.querySelectorAll("[data-add-deck]").forEach((button) =>
+    button.addEventListener("click", () => openAddCard(button.dataset.addDeck)));
+  container.querySelectorAll("[data-rename-deck]").forEach((button) =>
+    button.addEventListener("click", () => renameDeck(button.dataset.renameDeck)));
+  container.querySelectorAll("[data-delete-deck]").forEach((button) =>
+    button.addEventListener("click", () => deleteDeck(button.dataset.deleteDeck)));
+  container.querySelectorAll("[data-edit-card]").forEach((button) =>
+    button.addEventListener("click", () => openEditCard(button.dataset.editCard)));
+  container.querySelectorAll("[data-delete-card]").forEach((button) =>
+    button.addEventListener("click", () => deleteCard(button.dataset.deleteCard)));
+  container.querySelectorAll("[data-deck-page]").forEach((button) => button.addEventListener("click", () => {
+    state.pages[button.dataset.deckPage] = Number(button.dataset.page);
+    renderDeckGroups();
+  }));
 }
 
 function iconGlyph(icon) {
@@ -248,9 +389,9 @@ function iconGlyph(icon) {
 }
 
 function nextReviewLabel(nextReviewAt) {
-  if (!nextReviewAt) return "Sem próxima revisão";
+  if (!nextReviewAt) return "Pendente";
   const date = new Date(nextReviewAt);
-  if (Number.isNaN(date.getTime())) return "Sem próxima revisão";
+  if (Number.isNaN(date.getTime())) return "Pendente";
   const today = new Date();
   today.setHours(0, 0, 0, 0);
   const target = new Date(date);
@@ -262,32 +403,19 @@ function nextReviewLabel(nextReviewAt) {
 }
 
 function renderDueSummary() {
-  const today = new Date();
-  today.setHours(23, 59, 59, 999);
-  const due = state.cards.filter((card) => !card.nextReviewAt || new Date(card.nextReviewAt) <= today);
-  const summary = document.getElementById("dueSummary");
-  summary.textContent = due.length === 1
+  const count = state.dueIds.length;
+  document.getElementById("dueSummary").textContent = count === 1
     ? "1 cartão precisa ser revisado hoje."
-    : `${due.length} cartões precisam ser revisados hoje.`;
-  document.getElementById("startStudyButton").disabled = due.length === 0;
+    : `${count} cartões precisam ser revisados hoje.`;
+  document.getElementById("startStudyButton").disabled = !state.authenticated || count === 0;
 }
 
-function openCategoryStudy(categoryId) {
-  const cards = state.cards
-    .filter((card) => card.categoryId === categoryId)
-    .sort((a, b) => (new Date(a.nextReviewAt || 0) - new Date(b.nextReviewAt || 0)));
-  openStudy(cards.map((card) => card.id), 0);
-}
-
-function openStudy(cardIds, index) {
-  if (!cardIds.length) {
-    toast("Não há cartões disponíveis para revisar.");
-    return;
-  }
-  state.studyQueue = cardIds;
-  state.studyIndex = index;
-  renderStudyCard();
-  openDialog(document.getElementById("studyModal"));
+function refreshAll() {
+  populateCategorySelects();
+  renderCategoryTabs();
+  renderDeckGroups();
+  renderDueSummary();
+  renderCategoryList();
 }
 
 function renderStudyCard() {
@@ -296,124 +424,165 @@ function renderStudyCard() {
     document.getElementById("studyModal").close();
     return;
   }
-  const category = getCategory(card.categoryId);
+  const category = state.categories.find((item) => item.id === card.categoryId);
   const flashcard = document.getElementById("flashcard");
   flashcard.classList.remove("flipped");
-  document.getElementById("studyCardCategory").textContent = category.name;
+  document.querySelectorAll("[data-rating]").forEach((button) => { button.disabled = true; });
+  document.getElementById("studyCardCategory").textContent = category?.name || "Conjunto";
   document.getElementById("studyCardFront").textContent = card.front;
   document.getElementById("studyCardBack").textContent = card.back;
-  document.getElementById("studyProgressText").textContent =
-    `${state.studyIndex + 1} de ${state.studyQueue.length}`;
+  document.getElementById("studyProgressText").textContent = `${state.studyIndex + 1} de ${state.studyQueue.length}`;
   document.getElementById("studyProgressBar").style.width =
     `${((state.studyIndex + 1) / state.studyQueue.length) * 100}%`;
 }
 
-function applyLocalReview(rating) {
-  const card = state.cards.find((item) => item.id === state.studyQueue[state.studyIndex]);
-  if (!card) return;
+function openStudy(cardIds) {
+  const ids = cardIds.filter((id) => state.cards.some((card) => card.id === id));
+  if (!ids.length) {
+    toast("Este conjunto não possui cartões para estudar.");
+    return;
+  }
+  state.studyQueue = ids;
+  state.studyIndex = 0;
+  renderStudyCard();
+  openDialog(document.getElementById("studyModal"));
+}
 
-  const ratingConfig = {
-    difficult: { interval: 1, easeDelta: -0.15 },
-    good: { interval: 3, easeDelta: 0 },
-    easy: { interval: 7, easeDelta: 0.15 },
-  }[rating];
-  card.ease = Math.max(1.3, (card.ease || 2.5) + ratingConfig.easeDelta);
-  card.intervalDays = ratingConfig.interval;
-  const next = new Date();
-  next.setDate(next.getDate() + ratingConfig.interval);
-  card.nextReviewAt = next.toISOString();
-  saveState();
-  toast(`${rating === "difficult" ? "Difícil" : rating === "good" ? "Bom" : "Fácil"} · próxima revisão em ${ratingConfig.interval} dia(s).`);
-
-  if (state.studyIndex < state.studyQueue.length - 1) {
-    state.studyIndex += 1;
-    renderStudyCard();
-  } else {
-    document.getElementById("studyModal").close();
-    refreshAll();
+async function rateCurrentCard(rating) {
+  const cardId = state.studyQueue[state.studyIndex];
+  if (!cardId) return;
+  try {
+    await apiRequest(`/api/cards/${encodeURIComponent(cardId)}/review`, {
+      method: "POST",
+      body: { rating },
+    });
+    toast(`Avaliação "${ratingLabel(rating)}" salva.`);
+    if (state.studyIndex < state.studyQueue.length - 1) {
+      state.studyIndex += 1;
+      renderStudyCard();
+    } else {
+      document.getElementById("studyModal").close();
+    }
+    await loadLibrary();
+  } catch (error) {
+    toast(error.message);
   }
 }
 
-function deleteCard(cardId) {
+function ratingLabel(rating) {
+  return { difficult: "Difícil", good: "Bom", easy: "Fácil" }[rating] || rating;
+}
+
+async function deleteCard(cardId) {
+  const card = state.cards.find((item) => item.id === cardId);
+  if (!card || !window.confirm("Excluir este cartão e seu histórico de revisão?")) return;
+  try {
+    await apiRequest(`/api/cards/${encodeURIComponent(cardId)}`, { method: "DELETE" });
+    if (document.getElementById("studyModal").open) document.getElementById("studyModal").close();
+    await loadLibrary();
+    toast("Cartão e histórico excluídos.");
+  } catch (error) {
+    toast(error.message);
+  }
+}
+
+async function renameDeck(deckId) {
+  const deck = state.decks.find((item) => item.id === deckId);
+  if (!deck) return;
+  const name = window.prompt("Nome do conjunto", deck.name);
+  if (!name || !name.trim()) return;
+  try {
+    await apiRequest(`/api/decks/${encodeURIComponent(deckId)}`, {
+      method: "PATCH",
+      body: { name: name.trim() },
+    });
+    await loadLibrary();
+    toast("Conjunto renomeado.");
+  } catch (error) {
+    toast(error.message);
+  }
+}
+
+async function deleteDeck(deckId) {
+  const deck = state.decks.find((item) => item.id === deckId);
+  if (!deck || !window.confirm(`Excluir o conjunto "${deck.name}", seus ${deck.cardCount} cartões e todo o histórico de revisão?`)) return;
+  try {
+    await apiRequest(`/api/decks/${encodeURIComponent(deckId)}`, { method: "DELETE" });
+    await loadLibrary();
+    toast("Conjunto, cartões e histórico excluídos.");
+  } catch (error) {
+    toast(error.message);
+  }
+}
+
+function openAddCard(deckId) {
+  const deck = state.decks.find((item) => item.id === deckId);
+  if (!deck) return;
+  state.addToDeckId = deckId;
+  document.getElementById("addCardDeckName").textContent = `Adicionar ao conjunto: ${deck.name}`;
+  document.getElementById("addCardForm").reset();
+  openDialog(document.getElementById("addCardModal"));
+}
+
+function openEditCard(cardId) {
   const card = state.cards.find((item) => item.id === cardId);
   if (!card) return;
-  if (!window.confirm("Excluir este cartão permanentemente?")) return;
-  state.cards = state.cards.filter((item) => item.id !== cardId);
-  state.studyQueue = state.studyQueue.filter((id) => id !== cardId);
-  saveState();
-  const studyModal = document.getElementById("studyModal");
-  if (studyModal.open) studyModal.close();
-  refreshAll();
-  toast("Cartão excluído.");
+  state.editCardId = cardId;
+  document.getElementById("editCardFront").value = card.front;
+  document.getElementById("editCardBack").value = card.back;
+  openDialog(document.getElementById("editCardModal"));
 }
 
 function renderCategoryList() {
   const list = document.getElementById("categoryList");
-  list.innerHTML = state.categories.map((category) => `
-    <div class="category-row" data-category-row="${escapeHtml(category.id)}">
+  if (!list) return;
+  list.innerHTML = state.categories.map((category) => {
+    const deckCount = state.decks.filter((deck) => deck.categoryId === category.id).length;
+    return `<div class="category-row">
       <span class="category-icon" style="background:${escapeHtml(category.color)}" aria-hidden="true">${iconGlyph(category.icon)}</span>
-      <strong>${escapeHtml(category.name)}</strong>
+      <strong>${escapeHtml(category.name)} · ${deckCount} conjuntos</strong>
       <div class="category-row-actions">
-        <button class="button button-secondary" type="button" data-open-category="${escapeHtml(category.id)}">Abrir</button>
         <button class="button button-secondary" type="button" data-rename-category="${escapeHtml(category.id)}">Renomear</button>
-        <button class="button button-secondary" type="button" data-move-category="${escapeHtml(category.id)}">Mover cartões</button>
         <button class="button button-secondary" type="button" data-delete-category="${escapeHtml(category.id)}">Excluir</button>
       </div>
-    </div>
-  `).join("");
-
-  list.querySelectorAll("[data-open-category]").forEach((button) => button.addEventListener("click", () => {
-    state.activeCategory = button.dataset.openCategory;
-    document.getElementById("categoriesModal").close();
-    renderCategoryTabs();
-    renderDeckGroups();
-  }));
+    </div>`;
+  }).join("");
   list.querySelectorAll("[data-rename-category]").forEach((button) => button.addEventListener("click", () => {
-    const category = getCategory(button.dataset.renameCategory);
-    const name = window.prompt("Novo nome da categoria", category.name);
-    if (!name || !name.trim()) return;
-    category.name = name.trim().slice(0, 40);
-    saveState();
-    refreshAll();
-    renderCategoryList();
-  }));
-  list.querySelectorAll("[data-move-category]").forEach((button) => button.addEventListener("click", () => {
-    const sourceId = button.dataset.moveCategory;
-    const cards = state.cards.filter((card) => card.categoryId === sourceId);
-    if (!cards.length) {
-      toast("Não há cartões nesta categoria.");
-      return;
-    }
-    const destinationOptions = state.categories
-      .filter((category) => category.id !== sourceId)
-      .map((category, index) => `${index + 1}. ${category.name}`)
-      .join("\n");
-    const destinationIndex = window.prompt(`Mover todos os cartões para:\n${destinationOptions}`);
-    const destinations = state.categories.filter((category) => category.id !== sourceId);
-    const selected = destinations[Number(destinationIndex) - 1];
-    if (!selected) return;
-    cards.forEach((card) => { card.categoryId = selected.id; });
-    saveState();
-    refreshAll();
-    renderCategoryList();
-    toast(`${cards.length} cartão(ões) movido(s).`);
+    renameCategory(button.dataset.renameCategory);
   }));
   list.querySelectorAll("[data-delete-category]").forEach((button) => button.addEventListener("click", () => {
-    const categoryId = button.dataset.deleteCategory;
-    if (state.categories.length <= 1) {
-      toast("É necessário manter ao menos uma categoria.");
-      return;
-    }
-    const categoryCards = state.cards.filter((card) => card.categoryId === categoryId);
-    if (categoryCards.length && !window.confirm("Excluir a categoria? Seus cartões serão movidos para a primeira categoria disponível.")) return;
-    const remaining = state.categories.filter((category) => category.id !== categoryId);
-    categoryCards.forEach((card) => { card.categoryId = remaining[0].id; });
-    state.categories = remaining;
-    if (state.activeCategory === categoryId) state.activeCategory = "all";
-    saveState();
-    refreshAll();
-    renderCategoryList();
+    deleteCategory(button.dataset.deleteCategory);
   }));
+}
+
+async function renameCategory(categoryId) {
+  const category = state.categories.find((item) => item.id === categoryId);
+  if (!category) return;
+  const name = window.prompt("Novo nome da categoria", category.name);
+  if (!name || !name.trim()) return;
+  try {
+    await apiRequest(`/api/categories/${encodeURIComponent(categoryId)}`, {
+      method: "PATCH",
+      body: { name: name.trim() },
+    });
+    await loadLibrary();
+    toast("Categoria renomeada.");
+  } catch (error) {
+    toast(error.message);
+  }
+}
+
+async function deleteCategory(categoryId) {
+  const category = state.categories.find((item) => item.id === categoryId);
+  if (!category || !window.confirm(`Excluir a categoria "${category.name}"?`)) return;
+  try {
+    await apiRequest(`/api/categories/${encodeURIComponent(categoryId)}`, { method: "DELETE" });
+    if (state.activeCategory === categoryId) state.activeCategory = "all";
+    await loadLibrary();
+    toast("Categoria excluída.");
+  } catch (error) {
+    toast(error.message);
+  }
 }
 
 function parseImportFile(file, text) {
@@ -423,8 +592,8 @@ function parseImportFile(file, text) {
     const items = Array.isArray(parsed) ? parsed : parsed.cards;
     if (!Array.isArray(items)) throw new Error("O JSON deve conter um array ou uma propriedade cards.");
     return items.map((item) => ({
-      front: String(item.frente || item.front || item.pergunta || "").trim(),
-      back: String(item.resposta || item.back || item.answer || "").trim(),
+      front: String(item.front || item.frente || item.pergunta || "").trim(),
+      back: String(item.back || item.resposta || item.answer || "").trim(),
     })).filter((item) => item.front && item.back);
   }
   if (extension === "csv") {
@@ -441,31 +610,30 @@ function parseImportFile(file, text) {
 }
 
 function parseCsvLine(line) {
-  const values = [];
-  let current = "";
+  const columns = [];
+  let value = "";
   let quoted = false;
   for (let index = 0; index < line.length; index += 1) {
     const character = line[index];
     if (character === '"' && line[index + 1] === '"') {
-      current += '"';
+      value += '"';
       index += 1;
     } else if (character === '"') {
       quoted = !quoted;
     } else if (character === "," && !quoted) {
-      values.push(current);
-      current = "";
+      columns.push(value);
+      value = "";
     } else {
-      current += character;
+      value += character;
     }
   }
-  values.push(current);
-  return values;
+  columns.push(value);
+  return columns;
 }
 
 function renderImportPreview() {
   const preview = document.getElementById("importPreview");
-  document.getElementById("previewCount").textContent =
-    `${state.importItems.length} item(ns)`;
+  document.getElementById("previewCount").textContent = `${state.importItems.length} item(ns)`;
   preview.innerHTML = state.importItems.length ? state.importItems.map((item, index) => `
     <div class="preview-item" data-preview-index="${index}">
       <input type="text" value="${escapeHtml(item.front)}" aria-label="Pergunta do item ${index + 1}" data-preview-front>
@@ -473,86 +641,57 @@ function renderImportPreview() {
       <button class="icon-button" type="button" data-remove-preview aria-label="Remover item ${index + 1}">×</button>
     </div>
   `).join("") : `<div class="empty-state">Nenhum cartão identificado.</div>`;
-
-  preview.querySelectorAll("[data-preview-front]").forEach((input) => {
-    input.addEventListener("input", () => {
-      state.importItems[Number(input.closest("[data-preview-index]").dataset.previewIndex)].front = input.value;
-      updateImportButton();
-    });
-  });
-  preview.querySelectorAll("[data-preview-back]").forEach((input) => {
-    input.addEventListener("input", () => {
-      state.importItems[Number(input.closest("[data-preview-index]").dataset.previewIndex)].back = input.value;
-      updateImportButton();
-    });
-  });
-  preview.querySelectorAll("[data-remove-preview]").forEach((button) => {
-    button.addEventListener("click", () => {
-      state.importItems.splice(Number(button.closest("[data-preview-index]").dataset.previewIndex), 1);
-      renderImportPreview();
-      updateImportButton();
-    });
-  });
+  preview.querySelectorAll("[data-preview-front]").forEach((input) => input.addEventListener("input", () => {
+    state.importItems[Number(input.closest("[data-preview-index]").dataset.previewIndex)].front = input.value;
+    updateImportButton();
+  }));
+  preview.querySelectorAll("[data-preview-back]").forEach((input) => input.addEventListener("input", () => {
+    state.importItems[Number(input.closest("[data-preview-index]").dataset.previewIndex)].back = input.value;
+    updateImportButton();
+  }));
+  preview.querySelectorAll("[data-remove-preview]").forEach((button) => button.addEventListener("click", () => {
+    state.importItems.splice(Number(button.closest("[data-preview-index]").dataset.previewIndex), 1);
+    renderImportPreview();
+  }));
   updateImportButton();
 }
 
 function updateImportButton() {
-  const valid = state.importItems.some((item) => item.front.trim() && item.back.trim());
-  document.getElementById("confirmImportButton").disabled = !valid;
-}
-
-function refreshAll() {
-  populateCategorySelects();
-  renderCategoryTabs();
-  renderDeckGroups();
-  renderDueSummary();
-  renderCategoryList();
-}
-
-async function loadDiscordStatus() {
-  const profile = document.getElementById("discordProfile");
-  profile.href = API.discordLogin;
-  try {
-    const response = await fetch(API.status, { headers: { Accept: "application/json" } });
-    if (!response.ok) throw new Error("Status indisponível");
-    const data = await response.json();
-    if (data.sessionUser) {
-      const username = data.sessionUser.username || "Usuário Discord";
-      document.getElementById("discordUsername").textContent = username;
-      document.getElementById("discordUserId").textContent = data.sessionUser.userId || "Discord";
-      if (data.sessionUser.avatar) {
-        document.getElementById("discordAvatar").innerHTML =
-          `<img src="${escapeHtml(data.sessionUser.avatar)}" alt="">`;
-      } else {
-        document.getElementById("discordAvatar").textContent =
-          username.charAt(0).toUpperCase();
-      }
-      profile.href = "/?logout=1";
-      profile.title = "Sessão Discord ativa";
-    }
-  } catch {
-    document.getElementById("discordUsername").textContent = "Entrar com Discord";
-    document.getElementById("discordUserId").textContent = "Modo local";
-  }
+  const valid = state.importItems.length > 0 &&
+    state.importItems.every((item) => item.front.trim() && item.back.trim());
+  document.getElementById("confirmImportButton").disabled = !valid || !state.categories.length || !state.authenticated;
 }
 
 function bindCreateMenu() {
   const button = document.getElementById("createButton");
   const menu = document.getElementById("createMenu");
   button.addEventListener("click", () => {
-    const isHidden = menu.hidden;
-    menu.hidden = !isHidden;
-    button.setAttribute("aria-expanded", String(isHidden));
+    if (!state.authenticated) return;
+    const expanded = menu.hidden;
+    menu.hidden = !expanded;
+    button.setAttribute("aria-expanded", String(expanded));
   });
   document.querySelectorAll("[data-open-manual]").forEach((item) => item.addEventListener("click", () => {
     menu.hidden = true;
     button.setAttribute("aria-expanded", "false");
+    if (!state.categories.length) {
+      toast("Crie uma categoria antes de criar conjuntos.");
+      openDialog(document.getElementById("categoriesModal"));
+      return;
+    }
+    document.getElementById("manualForm").reset();
     openDialog(document.getElementById("manualModal"));
   }));
   document.querySelectorAll("[data-open-import]").forEach((item) => item.addEventListener("click", () => {
     menu.hidden = true;
     button.setAttribute("aria-expanded", "false");
+    if (!state.categories.length) {
+      toast("Crie uma categoria antes de importar conjuntos.");
+      openDialog(document.getElementById("categoriesModal"));
+      return;
+    }
     state.importItems = [];
+    document.getElementById("importForm").reset();
     renderImportPreview();
     openDialog(document.getElementById("importModal"));
   }));
@@ -564,34 +703,30 @@ function bindCreateMenu() {
   });
 }
 
-function bindManualForm() {
-  document.getElementById("manualForm").addEventListener("submit", (event) => {
+function bindForms() {
+  document.getElementById("manualForm").addEventListener("submit", async (event) => {
     event.preventDefault();
+    const name = document.getElementById("manualDeckName").value.trim();
+    const categoryId = document.getElementById("manualCategory").value;
     const front = document.getElementById("manualFront").value.trim();
     const back = document.getElementById("manualBack").value.trim();
-    const categoryId = document.getElementById("manualCategory").value;
-    if (!front || !back || !categoryId) {
-      toast("Preencha a pergunta, a resposta e a categoria.");
+    if (!name || !categoryId || !front || !back) {
+      toast("Preencha nome do conjunto, categoria, pergunta e resposta.");
       return;
     }
-    state.cards.push({
-      id: makeId("card"),
-      front,
-      back,
-      categoryId,
-      nextReviewAt: new Date().toISOString(),
-      intervalDays: 0,
-      ease: 2.5,
-    });
-    saveState();
-    event.currentTarget.reset();
-    document.getElementById("manualModal").close();
-    refreshAll();
-    toast("Cartão criado.");
+    try {
+      await apiRequest(API.decks, {
+        method: "POST",
+        body: { name, categoryId, cards: [{ front, back }] },
+      });
+      document.getElementById("manualModal").close();
+      await loadLibrary();
+      toast("Conjunto e cartão criados no D1.");
+    } catch (error) {
+      toast(error.message);
+    }
   });
-}
 
-function bindImportForm() {
   document.getElementById("importFile").addEventListener("change", async (event) => {
     const file = event.target.files?.[0];
     if (!file) return;
@@ -601,8 +736,7 @@ function bindImportForm() {
       return;
     }
     try {
-      const text = await file.text();
-      state.importItems = parseImportFile(file, text);
+      state.importItems = parseImportFile(file, await file.text());
       renderImportPreview();
       if (!state.importItems.length) toast("Nenhum cartão válido foi encontrado.");
     } catch (error) {
@@ -612,47 +746,78 @@ function bindImportForm() {
     }
   });
 
-  document.getElementById("importForm").addEventListener("submit", (event) => {
+  document.getElementById("importForm").addEventListener("submit", async (event) => {
     event.preventDefault();
+    const name = document.getElementById("importDeckName").value.trim();
     const categoryId = document.getElementById("importCategory").value;
-    const validItems = state.importItems.filter((item) => item.front.trim() && item.back.trim());
-    if (!categoryId || !validItems.length) {
-      toast("Corrija ou adicione ao menos um cartão válido.");
+    if (!name || !categoryId || !state.importItems.length) {
+      toast("Informe o nome, a categoria e pelo menos um cartão válido.");
       return;
     }
-    validItems.forEach((item) => {
-      state.cards.push({
-        id: makeId("card"),
-        front: item.front.trim().slice(0, 1000),
-        back: item.back.trim().slice(0, 2000),
-        categoryId,
-        nextReviewAt: new Date().toISOString(),
-        intervalDays: 0,
-        ease: 2.5,
+    try {
+      const result = await apiRequest(API.decks, {
+        method: "POST",
+        body: { name, categoryId, cards: state.importItems },
       });
-    });
-    saveState();
-    event.currentTarget.reset();
-    state.importItems = [];
-    document.getElementById("importModal").close();
-    refreshAll();
-    toast(`${validItems.length} cartão(ões) importado(s).`);
+      document.getElementById("importModal").close();
+      await loadLibrary();
+      toast(`Conjunto criado com ${result.deck.cardCount} cartões no D1.`);
+    } catch (error) {
+      toast(error.message);
+    }
   });
-}
 
-function bindCategoryForm() {
-  document.getElementById("categoryForm").addEventListener("submit", (event) => {
+  document.getElementById("addCardForm").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const front = document.getElementById("addCardFront").value.trim();
+    const back = document.getElementById("addCardBack").value.trim();
+    if (!state.addToDeckId || !front || !back) return;
+    try {
+      await apiRequest(`/api/decks/${encodeURIComponent(state.addToDeckId)}/cards`, {
+        method: "POST",
+        body: { front, back },
+      });
+      document.getElementById("addCardModal").close();
+      await loadLibrary();
+      toast("Cartão adicionado ao conjunto.");
+    } catch (error) {
+      toast(error.message);
+    }
+  });
+
+  document.getElementById("editCardForm").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    if (!state.editCardId) return;
+    try {
+      await apiRequest(`/api/cards/${encodeURIComponent(state.editCardId)}`, {
+        method: "PATCH",
+        body: {
+          front: document.getElementById("editCardFront").value.trim(),
+          back: document.getElementById("editCardBack").value.trim(),
+        },
+      });
+      document.getElementById("editCardModal").close();
+      await loadLibrary();
+      toast("Cartão atualizado; histórico de revisão preservado.");
+    } catch (error) {
+      toast(error.message);
+    }
+  });
+
+  document.getElementById("categoryForm").addEventListener("submit", async (event) => {
     event.preventDefault();
     const name = document.getElementById("categoryName").value.trim();
     const color = document.getElementById("categoryColor").value;
     const icon = document.getElementById("categoryIcon").value;
     if (!name) return;
-    state.categories.push({ id: makeId("category"), name: name.slice(0, 40), color, icon });
-    saveState();
-    event.currentTarget.reset();
-    refreshAll();
-    renderCategoryList();
-    toast("Categoria criada.");
+    try {
+      await apiRequest(API.categories, { method: "POST", body: { name, color, icon } });
+      event.currentTarget.reset();
+      await loadLibrary();
+      toast("Categoria criada.");
+    } catch (error) {
+      toast(error.message);
+    }
   });
 }
 
@@ -661,58 +826,51 @@ function bindGlobalActions() {
     renderCategoryList();
     openDialog(document.getElementById("categoriesModal"));
   });
-  document.getElementById("settingsButton").addEventListener("click", () => {
-    openDialog(document.getElementById("settingsModal"));
-  });
-  document.querySelectorAll("[data-close]").forEach((button) => {
-    button.addEventListener("click", () => closeDialogFromButton(button));
-  });
-  document.querySelectorAll("dialog").forEach((dialog) => {
-    dialog.addEventListener("click", (event) => {
-      if (event.target === dialog) dialog.close();
-    });
-  });
+  document.getElementById("settingsButton").addEventListener("click", () => openDialog(document.getElementById("settingsModal")));
+  document.querySelectorAll("[data-close]").forEach((button) => button.addEventListener("click", () => closeDialogFromButton(button)));
+  document.querySelectorAll("dialog").forEach((dialog) => dialog.addEventListener("click", (event) => {
+    if (event.target === dialog) dialog.close();
+  }));
   document.getElementById("searchInput").addEventListener("input", (event) => {
     state.search = event.target.value;
     renderDeckGroups();
   });
-  document.getElementById("startStudyButton").addEventListener("click", () => {
-    const today = new Date();
-    today.setHours(23, 59, 59, 999);
-    const dueIds = state.cards
-      .filter((card) => !card.nextReviewAt || new Date(card.nextReviewAt) <= today)
-      .map((card) => card.id);
-    openStudy(dueIds, 0);
-  });
+  document.getElementById("startStudyButton").addEventListener("click", () => openStudy(state.dueIds));
   document.getElementById("flashcard").addEventListener("click", (event) => {
-    event.currentTarget.classList.toggle("flipped");
+    const flipped = event.currentTarget.classList.toggle("flipped");
+    document.querySelectorAll("[data-rating]").forEach((button) => { button.disabled = !flipped; });
   });
-  document.querySelectorAll("[data-rating]").forEach((button) => {
-    button.addEventListener("click", () => applyLocalReview(button.dataset.rating));
-  });
+  document.querySelectorAll("[data-rating]").forEach((button) =>
+    button.addEventListener("click", () => rateCurrentCard(button.dataset.rating)));
   document.getElementById("deleteStudyCard").addEventListener("click", () => {
-    const card = state.cards.find((item) => item.id === state.studyQueue[state.studyIndex]);
-    if (card) deleteCard(card.id);
+    const cardId = state.studyQueue[state.studyIndex];
+    if (cardId) deleteCard(cardId);
   });
-  document.querySelectorAll("[data-theme-choice]").forEach((button) => {
-    button.addEventListener("click", () => {
-      state.preferences.theme = button.dataset.themeChoice;
-      applyPreferences();
-    });
+  document.querySelectorAll("[data-theme-choice]").forEach((button) => button.addEventListener("click", () => {
+    state.preferences.theme = button.dataset.themeChoice;
+    applyPreferences();
+  }));
+  document.getElementById("discordProfile").addEventListener("click", async (event) => {
+    if (!state.authenticated) return;
+    event.preventDefault();
+    try {
+      await apiRequest(API.logout, { method: "POST" });
+      window.location.assign("/");
+    } catch (error) {
+      toast(error.message);
+    }
   });
 }
 
 function initialize() {
   applyPreferences();
   renderPaletteGrid();
-  applyPreferences();
   bindCreateMenu();
-  bindManualForm();
-  bindImportForm();
-  bindCategoryForm();
+  bindForms();
   bindGlobalActions();
+  renderAuthState();
   refreshAll();
-  loadDiscordStatus();
+  initializeAuth();
 }
 
 initialize();

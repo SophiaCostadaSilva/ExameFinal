@@ -10,22 +10,20 @@ export async function onRequestPost(context) {
   if (!env.DB) return json({ ok: false, error: "database_unavailable" }, 503);
   const body = await readJson(request);
   if (!body) return json({ ok: false, error: "invalid_json" }, 400);
-  const categoryId = cleanText(body.categoryId ?? body.category_id, 100);
-  if (!categoryId) return json({ ok: false, error: "category_required" }, 400);
-  const category = await env.DB.prepare(
-    "SELECT id FROM categories WHERE id = ? AND user_id = ?"
-  ).bind(categoryId, session.userId).first();
-  if (!category) return json({ ok: false, error: "category_not_found" }, 404);
+  const deckId = cleanText(body.deckId ?? body.deck_id, 100);
+  if (!deckId) return json({ ok: false, error: "deck_required" }, 400);
+  const deck = await env.DB.prepare(
+    "SELECT id, category_id FROM decks WHERE id = ? AND user_id = ?"
+  ).bind(deckId, session.userId).first();
+  if (!deck) return json({ ok: false, error: "deck_not_found" }, 404);
   const items = Array.isArray(body.cards) ? body.cards.slice(0, 500) : [];
   const validItems = items.map((item) => ({
-    front: cleanText(item.front ?? item.question ?? item.pergunta, 1000),
-    back: cleanText(item.back ?? item.answer ?? item.resposta, 2000),
+    front: cleanText(item && (item.front ?? item.question ?? item.pergunta), 1000),
+    back: cleanText(item && (item.back ?? item.answer ?? item.resposta), 2000),
   })).filter((item) => item.front && item.back);
   if (!validItems.length) return json({ ok: false, error: "no_valid_cards" }, 400);
-  for (const item of validItems) {
-    await env.DB.prepare(
-      "INSERT INTO cards (id, user_id, category_id, front, back, next_review_at) VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP)"
-    ).bind(crypto.randomUUID(), session.userId, categoryId, item.front, item.back).run();
-  }
+  await env.DB.batch(validItems.map((item) => env.DB.prepare(
+    "INSERT INTO cards (id, user_id, category_id, deck_id, front, back, next_review_at) VALUES (?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)"
+  ).bind(crypto.randomUUID(), session.userId, deck.category_id, deckId, item.front, item.back)));
   return json({ ok: true, imported: validItems.length }, 201);
 }

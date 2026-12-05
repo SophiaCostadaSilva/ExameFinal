@@ -20,15 +20,25 @@ export async function onRequest(context) {
     if (!body) return json({ ok: false, error: "invalid_json" }, 400);
     const front = body.front === undefined ? card.front : cleanText(body.front, 1000);
     const back = body.back === undefined ? card.back : cleanText(body.back, 2000);
-    const categoryId = body.categoryId === undefined ? card.category_id : cleanText(body.categoryId, 100);
     if (!front || !back) return json({ ok: false, error: "missing_card_fields" }, 400);
-    const category = await env.DB.prepare(
-      "SELECT id FROM categories WHERE id = ? AND user_id = ?"
-    ).bind(categoryId, session.userId).first();
-    if (!category) return json({ ok: false, error: "category_not_found" }, 404);
+    let deckId = card.deck_id;
+    if (body.deckId !== undefined || body.deck_id !== undefined) {
+      deckId = cleanText(body.deckId ?? body.deck_id, 100);
+    } else if (body.categoryId !== undefined || body.category_id !== undefined) {
+      const categoryId = cleanText(body.categoryId ?? body.category_id, 100);
+      const targetDeck = await env.DB.prepare(
+        "SELECT id FROM decks WHERE category_id = ? AND user_id = ? ORDER BY created_at ASC LIMIT 1"
+      ).bind(categoryId, session.userId).first();
+      if (!targetDeck) return json({ ok: false, error: "deck_not_found_for_category" }, 404);
+      deckId = targetDeck.id;
+    }
+    const deck = await env.DB.prepare(
+      "SELECT id, category_id FROM decks WHERE id = ? AND user_id = ?"
+    ).bind(deckId, session.userId).first();
+    if (!deck) return json({ ok: false, error: "deck_not_found" }, 404);
     await env.DB.prepare(
-      "UPDATE cards SET front = ?, back = ?, category_id = ? WHERE id = ? AND user_id = ?"
-    ).bind(front, back, categoryId, cardId, session.userId).run();
+      "UPDATE cards SET front = ?, back = ?, deck_id = ?, category_id = ? WHERE id = ? AND user_id = ?"
+    ).bind(front, back, deckId, deck.category_id, cardId, session.userId).run();
     const updated = await env.DB.prepare(
       "SELECT * FROM cards WHERE id = ? AND user_id = ?"
     ).bind(cardId, session.userId).first();

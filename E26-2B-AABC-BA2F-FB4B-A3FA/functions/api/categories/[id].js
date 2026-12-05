@@ -38,13 +38,13 @@ export async function onRequest(context) {
     ).bind(session.userId, categoryId).first();
     if (!remaining) {
       const count = await env.DB.prepare(
-        "SELECT COUNT(*) AS total FROM cards WHERE category_id = ? AND user_id = ?"
+        "SELECT COUNT(*) AS total FROM decks WHERE category_id = ? AND user_id = ?"
       ).bind(categoryId, session.userId).first();
-      if (Number(count?.total || 0) > 0) return json({ ok: false, error: "category_has_cards" }, 409);
+      if (Number(count?.total || 0) > 0) return json({ ok: false, error: "category_has_decks" }, 409);
     }
     if (remaining) {
       await env.DB.prepare(
-        "UPDATE cards SET category_id = ? WHERE category_id = ? AND user_id = ?"
+        "UPDATE decks SET category_id = ? WHERE category_id = ? AND user_id = ?"
       ).bind(remaining.id, categoryId, session.userId).run();
     }
     await env.DB.prepare(

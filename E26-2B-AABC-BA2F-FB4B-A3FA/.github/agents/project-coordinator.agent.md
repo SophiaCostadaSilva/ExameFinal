@@ -44,8 +44,10 @@ Desenvolver uma plataforma responsiva de estudos por flashcards com:
 - Cloudflare Pages Functions.
 - Algoritmo simplificado de repetição espaçada inspirado no SuperMemo SM-2.
 - Fila diária de cartões para revisão.
-- Criação manual de cartões.
-- Importação de arquivos com perguntas e respostas.
+- Conjuntos nomeados associados ao usuário autenticado e a uma categoria; cartões individuais mantêm seus próprios dados de revisão.
+- Criação manual de conjuntos com cartões.
+- Importação de arquivos para criação de conjuntos.
+- Adição de cartões a conjuntos existentes, edição de conteúdo preservando histórico e exclusão com cascata do histórico associado.
 - Categorias e pastas personalizadas.
 - Exclusão de cartões e categorias.
 - Temas escuro e claro.
@@ -87,6 +89,9 @@ Garanta que:
 - O backend respeite os dados e formatos esperados pelo frontend.
 - O banco tenha relacionamentos adequados.
 - Cada usuário tenha acesso somente aos próprios cartões e categorias.
+- Cada conjunto pertença ao usuário autenticado e a uma categoria própria.
+- Cada cartão pertença a um conjunto; avaliação deve alterar apenas o cartão avaliado.
+- Excluir um conjunto deve remover seus cartões e históricos de revisão associados.
 - As datas de revisão sejam persistidas no D1.
 - A documentação corresponda ao funcionamento real.
 

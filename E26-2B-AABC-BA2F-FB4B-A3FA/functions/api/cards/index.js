@@ -9,14 +9,24 @@ export async function onRequest(context) {
 
   if (request.method === "GET") {
     const categoryId = new URL(request.url).searchParams.get("category");
+    const deckId = new URL(request.url).searchParams.get("deck");
+    const query = `SELECT cards.*, decks.name AS deck_name, categories.name AS category_name,
+      categories.color AS category_color, categories.icon AS category_icon
+      FROM cards
+      JOIN decks ON decks.id = cards.deck_id AND decks.user_id = cards.user_id
+      JOIN categories ON categories.id = decks.category_id AND categories.user_id = decks.user_id`;
     let result;
-    if (categoryId) {
+    if (deckId) {
       result = await env.DB.prepare(
-        "SELECT c.* FROM cards c JOIN categories cat ON cat.id = c.category_id WHERE c.user_id = ? AND c.category_id = ? ORDER BY c.created_at DESC"
+        `${query} WHERE cards.user_id = ? AND cards.deck_id = ? ORDER BY cards.created_at ASC`
+      ).bind(session.userId, cleanText(deckId, 100)).all();
+    } else if (categoryId) {
+      result = await env.DB.prepare(
+        `${query} WHERE cards.user_id = ? AND decks.category_id = ? ORDER BY decks.created_at DESC, cards.created_at ASC`
       ).bind(session.userId, cleanText(categoryId, 100)).all();
     } else {
       result = await env.DB.prepare(
-        "SELECT * FROM cards WHERE user_id = ? ORDER BY created_at DESC"
+        `${query} WHERE cards.user_id = ? ORDER BY decks.created_at DESC, cards.created_at ASC`
       ).bind(session.userId).all();
     }
     return json({ ok: true, cards: result.results || [] });
@@ -29,16 +39,16 @@ export async function onRequest(context) {
     if (!body) return json({ ok: false, error: "invalid_json" }, 400);
     const front = cleanText(body.front ?? body.question, 1000);
     const back = cleanText(body.back ?? body.answer, 2000);
-    const categoryId = cleanText(body.categoryId ?? body.category_id, 100);
-    if (!front || !back || !categoryId) return json({ ok: false, error: "missing_card_fields" }, 400);
-    const category = await env.DB.prepare(
-      "SELECT id FROM categories WHERE id = ? AND user_id = ?"
-    ).bind(categoryId, session.userId).first();
-    if (!category) return json({ ok: false, error: "category_not_found" }, 404);
+    const deckId = cleanText(body.deckId ?? body.deck_id, 100);
+    if (!front || !back || !deckId) return json({ ok: false, error: "missing_card_fields" }, 400);
+    const deck = await env.DB.prepare(
+      "SELECT id, category_id FROM decks WHERE id = ? AND user_id = ?"
+    ).bind(deckId, session.userId).first();
+    if (!deck) return json({ ok: false, error: "deck_not_found" }, 404);
     const id = crypto.randomUUID();
     await env.DB.prepare(
-      "INSERT INTO cards (id, user_id, category_id, front, back, next_review_at) VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP)"
-    ).bind(id, session.userId, categoryId, front, back).run();
+      "INSERT INTO cards (id, user_id, category_id, deck_id, front, back, next_review_at) VALUES (?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)"
+    ).bind(id, session.userId, deck.category_id, deckId, front, back).run();
     const card = await env.DB.prepare("SELECT * FROM cards WHERE id = ? AND user_id = ?")
       .bind(id, session.userId).first();
     return json({ ok: true, card }, 201);

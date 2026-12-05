@@ -17,11 +17,11 @@ export async function onRequestGet(context) {
     return Response.redirect(new URL("/?auth_error=" + encodeURIComponent(error || "missing_code"), url.origin).href, 302);
   }
 
-  if (!env.DISCORD_CLIENT_ID || !env.DISCORD_CLIENT_SECRET || !env.SESSION_SECRET) {
+  if (!env.DISCORD_CLIENT_ID || !env.DISCORD_CLIENT_SECRET || !env.SESSION_SECRET || !env.DB) {
     return json({
       ok: false,
       error: "missing_configuration",
-      message: "Configure DISCORD_CLIENT_ID, DISCORD_CLIENT_SECRET e SESSION_SECRET no Cloudflare Pages.",
+      message: "Configure DISCORD_CLIENT_ID, DISCORD_CLIENT_SECRET, SESSION_SECRET e o binding D1 DB no Cloudflare Pages.",
     }, { status: 500 });
   }
 
@@ -60,16 +60,9 @@ export async function onRequestGet(context) {
       ? `https://cdn.discordapp.com/avatars/${userId}/${discordUser.avatar}.png`
       : "https://cdn.discordapp.com/embed/avatars/0.png";
 
-    if (env.DB) {
-      try {
-        await env.DB.prepare(
-          "CREATE TABLE IF NOT EXISTS discord_users (user_id TEXT PRIMARY KEY, username TEXT NOT NULL, avatar TEXT, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)"
-        ).run();
-        await env.DB.prepare(
-          "INSERT INTO discord_users (user_id, username, avatar, updated_at) VALUES (?, ?, ?, CURRENT_TIMESTAMP) ON CONFLICT(user_id) DO UPDATE SET username = excluded.username, avatar = excluded.avatar, updated_at = CURRENT_TIMESTAMP"
-        ).bind(userId, username, avatar).run();
-      } catch {}
-    }
+    await env.DB.prepare(
+      "INSERT INTO discord_users (user_id, username, avatar, updated_at) VALUES (?, ?, ?, CURRENT_TIMESTAMP) ON CONFLICT(user_id) DO UPDATE SET username = excluded.username, avatar = excluded.avatar, updated_at = CURRENT_TIMESTAMP"
+    ).bind(userId, username, avatar).run();
 
     const sessionCookie = await createSessionCookie(env, { userId, username, avatar });
 

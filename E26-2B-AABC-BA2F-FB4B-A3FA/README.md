@@ -16,6 +16,26 @@ Implemente uma ferramenta de memorização baseada em baralhos de cartões de fr
 
 O banco de dados Cloudflare D1 armazena os cartões e a data da próxima revisão de cada item. Quando o usuário avalia um cartão, uma Cloudflare Function aplica um algoritmo simplificado de repetição espaçada (inspirado no SuperMemo SM-2), recalculando o intervalo em dias para a próxima aparição daquele cartão e atualizando a fila de estudos diária do aluno.
 
+### Organização por conjuntos
+
+Cada criação manual ou importação gera um conjunto nomeado, pertencente ao usuário autenticado e a uma categoria. Um conjunto contém um ou mais cartões; cada cartão tem identidade, pergunta, resposta, data de criação e estado individual de repetição espaçada. Avaliar um cartão não altera o intervalo dos demais cartões do conjunto.
+
+A biblioteca agrupa os conjuntos por categoria, informa a quantidade de cartões e apresenta os cartões em grupos paginados de cinco. É possível acrescentar cartões a conjuntos existentes, editar o conteúdo sem apagar o histórico de revisão, excluir cartões individualmente ou excluir um conjunto com seus cartões e respectivos históricos.
+
+### API de conjuntos
+
+- `GET /api/decks`: lista conjuntos do usuário autenticado, categoria e quantidade de cartões.
+- `POST /api/decks`: cria atomicamente um conjunto e seus cartões iniciais (`name`, `categoryId`, `cards`).
+- `GET /api/decks/:id`: consulta um conjunto e seus cartões.
+- `PATCH /api/decks/:id`: renomeia o conjunto ou move-o para outra categoria própria.
+- `DELETE /api/decks/:id`: exclui o conjunto, seus cartões e históricos de revisão associados.
+- `POST /api/decks/:id/cards`: adiciona cartões ao conjunto existente.
+- `GET /api/cards?deck=:id`: lista os cartões de um conjunto.
+- `PATCH /api/cards/:id`: edita pergunta/resposta preservando o histórico.
+- `DELETE /api/cards/:id`: exclui o cartão e seu histórico.
+
+Todas as operações exigem sessão Discord autenticada e as mutações incluem o cabeçalho `X-Memora-CSRF: 1`.
+
 ---
 
 ## Como Publicar esta Subpasta no Cloudflare Pages + D1 + Discord OAuth2

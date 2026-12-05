@@ -58,12 +58,13 @@
         <p>O banco Cloudflare D1 pode armazenar:</p>
         <ul>
           <li>categorias: identificador, nome, cor, ícone e data de criação;</li>
+          <li>conjuntos: identificador, nome, usuário proprietário, categoria associada e data de criação;</li>
           <li>cartões: frente, verso, categoria, fator de facilidade, intervalo, quantidade de revisões, datas da última e da próxima revisão e data de criação;</li>
           <li>histórico de revisão: cartão, usuário, avaliação realizada, intervalo calculado, fator utilizado, data e próxima revisão;</li>
           <li>preferências de tema e paleta no registro de preferências do usuário, caso o recurso seja ativado e aplicado no backend;</li>
           <li>dados técnicos mínimos da sessão necessários à autenticação.</li>
         </ul>
-        <p>Os dados são associados ao <code>user_id</code> do Discord para restringir o acesso aos próprios registros.</p>
+        <p>Os cartões pertencem a um conjunto e a categoria é vinculada ao conjunto. Os dados são associados ao <code>user_id</code> do Discord para restringir o acesso aos próprios registros.</p>
 
         <h3>2.3 Dados armazenados pelo navegador</h3>
         <p>Atualmente, a interface pode utilizar o armazenamento local do navegador para preservar categorias, cartões demonstrativos e preferências visualmente. Esses dados locais podem continuar no dispositivo até serem apagados pelo usuário ou pelo navegador. Quando uma sincronização server-side estiver disponível, os dados aplicáveis poderão também ser enviados ao backend.</p>
@@ -102,7 +103,7 @@
 
       <section>
         <h2>6. Retenção e exclusão</h2>
-        <p>Os dados da conta, cartões, categorias e revisões permanecem no D1 enquanto a conta ou os respectivos registros forem mantidos. Não foi estabelecida uma política automática pública de exclusão por tempo específico.</p>
+        <p>Os dados da conta, conjuntos, cartões, categorias e revisões permanecem no D1 enquanto a conta ou os respectivos registros forem mantidos. Não foi estabelecida uma política automática pública de exclusão por tempo específico.</p>
         <p>É possível excluir cartões e categorias pelas operações implementadas no backend. Alterações ou exclusões de conta completa devem ser formalizadas por meio do canal de contato indicado nesta página até que exista uma operação automática de exclusão da conta.</p>
         <p>O usuário pode revogar a autorização Discord diretamente no painel do Discord. Isso impede novos acessos, mas não exclui automaticamente os dados já armazenados pela plataforma.</p>
         <p>Cópias técnicas temporárias ou registros exigidos por obrigação legal podem permanecer pelo período necessário e de forma limitada.</p>

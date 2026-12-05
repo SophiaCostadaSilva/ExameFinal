@@ -305,6 +305,22 @@ button { cursor: pointer; }
 .deck-heading h3 { margin: 0; display: flex; align-items: center; gap: 8px; }
 .deck-heading-actions { display: flex; gap: 6px; }
 .deck-heading-actions button { min-height: 36px; padding: 6px 10px; }
+.deck-title { min-width: 0; display: flex; align-items: center; flex-wrap: wrap; gap: 9px; }
+.deck-category, .deck-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--muted);
+  font-size: 0.78rem;
+  font-weight: 800;
+}
+.deck-category::before {
+  content: "";
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--category-color, var(--accent));
+}
 
 .deck-grid {
   display: grid;
@@ -338,6 +354,30 @@ button { cursor: pointer; }
 .deck-card-index { color: var(--muted); font-size: 0.75rem; font-weight: 800; }
 .deck-card strong { margin: 12px 0; display: -webkit-box; overflow: hidden; -webkit-line-clamp: 4; -webkit-box-orient: vertical; }
 .deck-card-meta { color: var(--muted); font-size: 0.78rem; }
+.deck-card-open {
+  margin: 10px 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font-weight: 800;
+  text-align: left;
+  cursor: pointer;
+}
+.deck-card-open:hover { color: var(--accent-soft); }
+.card-actions { margin-top: 8px; display: flex; justify-content: flex-end; gap: 6px; }
+.card-actions button {
+  padding: 4px 7px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-raised);
+  color: var(--muted);
+  font-size: 0.73rem;
+  font-weight: 800;
+}
+.card-actions button:hover { color: var(--text); border-color: var(--accent-soft); }
+.deck-empty { grid-column: 1 / -1; }
+.form-hint { margin: -6px 0 0; color: var(--muted); font-size: 0.82rem; }
 
 .deck-pagination {
   margin-top: 12px;
@@ -752,6 +792,9 @@ footer a {
   .search-box { width: 100%; }
   .deck-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .deck-card { min-height: 142px; }
+  .deck-heading { align-items: flex-start; flex-direction: column; }
+  .deck-heading-actions { width: 100%; flex-wrap: wrap; }
+  .deck-heading-actions button { flex: 1 1 auto; }
   .category-create { grid-template-columns: 1fr 70px; }
   .category-create label:nth-of-type(3) { grid-column: 1 / -1; }
   .category-create .button { grid-column: 1 / -1; }

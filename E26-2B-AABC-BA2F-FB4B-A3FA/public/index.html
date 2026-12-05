@@ -19,7 +19,7 @@
         <div class="create-wrap">
           <button class="button button-primary" id="createButton" type="button" aria-haspopup="menu" aria-expanded="false">
             <span aria-hidden="true">+</span>
-            Criar cartão
+            Criar conjunto
           </button>
           <div class="action-menu" id="createMenu" role="menu" hidden>
             <button type="button" role="menuitem" data-open-manual>Manual</button>
@@ -56,7 +56,7 @@
     <div class="toolbar">
       <div>
         <p class="eyebrow">Sua biblioteca</p>
-        <h2>Baralhos</h2>
+        <h2>Conjuntos de flashcards</h2>
       </div>
       <label class="search-box">
         <span class="sr-only">Pesquisar cartões</span>
@@ -79,6 +79,9 @@
       </div>
       <label>Categoria
         <select id="manualCategory" required></select>
+      </label>
+      <label>Nome do conjunto
+        <input id="manualDeckName" type="text" maxlength="80" required placeholder="Ex.: Biologia celular">
       </label>
       <label>Pergunta / frente
         <textarea id="manualFront" rows="4" maxlength="1000" required placeholder="Digite a pergunta"></textarea>
@@ -109,6 +112,9 @@
       <label>Categoria
         <select id="importCategory"></select>
       </label>
+      <label>Nome do conjunto
+        <input id="importDeckName" type="text" maxlength="80" required placeholder="Ex.: Revisão para a prova">
+      </label>
       <div class="preview-wrap">
         <div class="preview-header"><strong>Prévia dos cartões</strong><span id="previewCount">0 itens</span></div>
         <div id="importPreview" class="import-preview"></div>
@@ -116,6 +122,38 @@
       <div class="modal-actions">
         <button class="button button-secondary" type="button" data-close>Cancelar</button>
         <button class="button button-primary" id="confirmImportButton" type="submit" disabled>Importar cartões</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog class="modal" id="addCardModal" aria-labelledby="addCardTitle">
+    <form class="modal-panel" id="addCardForm">
+      <div class="modal-header">
+        <div><p class="eyebrow">Conjunto existente</p><h2 id="addCardTitle">Adicionar cartão</h2></div>
+        <button class="close-button" type="button" data-close aria-label="Fechar">×</button>
+      </div>
+      <p id="addCardDeckName"></p>
+      <label>Pergunta / frente<textarea id="addCardFront" rows="4" maxlength="1000" required></textarea></label>
+      <label>Resposta / verso<textarea id="addCardBack" rows="5" maxlength="2000" required></textarea></label>
+      <div class="modal-actions">
+        <button class="button button-secondary" type="button" data-close>Cancelar</button>
+        <button class="button button-primary" type="submit">Adicionar ao conjunto</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog class="modal" id="editCardModal" aria-labelledby="editCardTitle">
+    <form class="modal-panel" id="editCardForm">
+      <div class="modal-header">
+        <div><p class="eyebrow">Editar conteúdo</p><h2 id="editCardTitle">Editar cartão</h2></div>
+        <button class="close-button" type="button" data-close aria-label="Fechar">×</button>
+      </div>
+      <label>Pergunta / frente<textarea id="editCardFront" rows="4" maxlength="1000" required></textarea></label>
+      <label>Resposta / verso<textarea id="editCardBack" rows="5" maxlength="2000" required></textarea></label>
+      <p class="form-hint">A edição do texto mantém o histórico e os intervalos de revisão deste cartão.</p>
+      <div class="modal-actions">
+        <button class="button button-secondary" type="button" data-close>Cancelar</button>
+        <button class="button button-primary" type="submit">Salvar alterações</button>
       </div>
     </form>
   </dialog>
