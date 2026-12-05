@@ -34,6 +34,13 @@ export async function onRequest(context) {
     if (cards.length < 1 || cards.length > 500) {
       return json({ ok: false, error: "deck_requires_1_to_500_cards" }, 400);
     }
+    const hasImportFormat = Object.prototype.hasOwnProperty.call(body, "importFormat");
+    if (hasImportFormat && !["txt", "pdf"].includes(body.importFormat)) {
+      return json({ ok: false, error: "unsupported_import_format" }, 400);
+    }
+    if (cards.length > 1 && !hasImportFormat) {
+      return json({ ok: false, error: "import_format_required" }, 400);
+    }
     const normalizedCards = cards.map((card) => ({
       front: cleanText(card && (card.front ?? card.question ?? card.pergunta), 1000),
       back: cleanText(card && (card.back ?? card.answer ?? card.resposta), 2000),

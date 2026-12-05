@@ -10,6 +10,12 @@ export async function onRequestPost(context) {
   if (!env.DB) return json({ ok: false, error: "database_unavailable" }, 503);
   const body = await readJson(request);
   if (!body) return json({ ok: false, error: "invalid_json" }, 400);
+  if (!Object.prototype.hasOwnProperty.call(body, "importFormat")) {
+    return json({ ok: false, error: "import_format_required" }, 400);
+  }
+  if (!["txt", "pdf"].includes(body.importFormat)) {
+    return json({ ok: false, error: "unsupported_import_format" }, 400);
+  }
   const deckId = cleanText(body.deckId ?? body.deck_id, 100);
   if (!deckId) return json({ ok: false, error: "deck_required" }, 400);
   const deck = await env.DB.prepare(

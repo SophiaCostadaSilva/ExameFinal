@@ -33,6 +33,7 @@ const state = {
   search: "",
   pages: {},
   importItems: [],
+  importFormat: null,
   studyQueue: [],
   studyIndex: 0,
   studyReviewedIds: new Set(),
@@ -140,6 +141,8 @@ function apiErrorMessage(code, status) {
     deck_requires_1_to_500_cards: "O conjunto precisa conter entre 1 e 500 cartões.",
     invalid_card_content: "Todos os cartões precisam ter pergunta e resposta.",
     invalid_rating: "Avaliação inválida.",
+    import_format_required: "Informe se o arquivo de importação é TXT ou PDF.",
+    unsupported_import_format: "Formato não suportado. Use somente TXT ou PDF.",
     csrf: "A solicitação expirou. Atualize a página e tente novamente.",
   };
   return messages[code] || `Não foi possível concluir a operação (HTTP ${status}).`;
@@ -724,50 +727,104 @@ async function deleteCategory(categoryId) {
   }
 }
 
-function parseImportFile(file, text) {
+const PDF_JS_BASE_URL = "https://cdn.jsdelivr.net/npm/pdfjs-dist@6.5.438/build";
+let pdfJsPromise = null;
+
+function getImportFormat(file) {
   const extension = file.name.split(".").pop()?.toLowerCase();
-  if (extension === "json") {
-    const parsed = JSON.parse(text);
-    const items = Array.isArray(parsed) ? parsed : parsed.cards;
-    if (!Array.isArray(items)) throw new Error("O JSON deve conter um array ou uma propriedade cards.");
-    return items.map((item) => ({
-      front: String(item.front || item.frente || item.pergunta || "").trim(),
-      back: String(item.back || item.resposta || item.answer || "").trim(),
-    })).filter((item) => item.front && item.back);
+  if (extension !== "txt" && extension !== "pdf") {
+    throw new Error("Formato não suportado. Selecione somente um arquivo TXT ou PDF.");
   }
-  if (extension === "csv") {
-    return text.split(/\r?\n/).map((line) => line.trim()).filter(Boolean).slice(1).map((line) => {
-      const columns = parseCsvLine(line);
-      return { front: (columns[0] || "").trim(), back: (columns[1] || "").trim() };
-    }).filter((item) => item.front && item.back);
+  const declaredType = file.type.toLowerCase();
+  const allowedTypes = extension === "txt"
+    ? ["", "text/plain", "application/octet-stream"]
+    : ["", "application/pdf", "application/octet-stream"];
+  if (!allowedTypes.includes(declaredType)) {
+    throw new Error("O tipo do arquivo não corresponde à extensão TXT ou PDF.");
   }
-  return text.split(/\r?\n/).map((line) => line.trim()).filter(Boolean).map((line) => {
-    const separator = line.indexOf("|");
-    if (separator < 1) return null;
-    return { front: line.slice(0, separator).trim(), back: line.slice(separator + 1).trim() };
-  }).filter((item) => item && item.front && item.back);
+  return extension;
 }
 
-function parseCsvLine(line) {
-  const columns = [];
-  let value = "";
-  let quoted = false;
-  for (let index = 0; index < line.length; index += 1) {
-    const character = line[index];
-    if (character === '"' && line[index + 1] === '"') {
-      value += '"';
-      index += 1;
-    } else if (character === '"') {
-      quoted = !quoted;
-    } else if (character === "," && !quoted) {
-      columns.push(value);
-      value = "";
-    } else {
-      value += character;
+function parseFlashcardText(text) {
+  const cards = [];
+  let card = null;
+  let section = null;
+  const saveCard = () => {
+    if (!card) return;
+    const front = card.front.join("\n").trim();
+    const back = card.back.join("\n").trim();
+    if (front && back) cards.push({ front, back });
+  };
+
+  for (const line of text.replace(/\r\n?/g, "\n").split("\n")) {
+    const question = line.match(/^\s*Pergunta:\s*(.*)$/i);
+    if (question) {
+      saveCard();
+      card = { front: [], back: [] };
+      section = "front";
+      if (question[1]) card.front.push(question[1]);
+      continue;
     }
+
+    const answer = line.match(/^\s*Resposta:\s*(.*)$/i);
+    if (answer) {
+      if (!card || section !== "front") {
+        throw new Error("Cada cartão deve ter uma seção Pergunta: seguida por Resposta:.");
+      }
+      section = "back";
+      if (answer[1]) card.back.push(answer[1]);
+      continue;
+    }
+
+    if (card && section) card[section].push(line);
   }
-  columns.push(value);
-  return columns;
+
+  saveCard();
+  return cards;
+}
+
+async function loadPdfJs() {
+  if (!pdfJsPromise) {
+    pdfJsPromise = import(`${PDF_JS_BASE_URL}/pdf.min.mjs`)
+      .then((pdfjs) => {
+        pdfjs.GlobalWorkerOptions.workerSrc = `${PDF_JS_BASE_URL}/pdf.worker.min.mjs`;
+        return pdfjs;
+      })
+      .catch((error) => {
+        pdfJsPromise = null;
+        throw new Error(`Não foi possível carregar o leitor de PDF: ${error.message}`);
+      });
+  }
+  return pdfJsPromise;
+}
+
+async function readPdfText(file) {
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const header = new TextDecoder().decode(bytes.subarray(0, 1024));
+  if (!header.includes("%PDF-")) {
+    throw new Error("O arquivo selecionado não contém um PDF válido.");
+  }
+
+  const pdfjs = await loadPdfJs();
+  const loadingTask = pdfjs.getDocument({ data: bytes });
+  const pdf = await loadingTask.promise;
+  const pages = [];
+  try {
+    for (let pageNumber = 1; pageNumber <= pdf.numPages; pageNumber += 1) {
+      const page = await pdf.getPage(pageNumber);
+      const content = await page.getTextContent();
+      let pageText = "";
+      for (const item of content.items) {
+        if (typeof item.str !== "string") continue;
+        pageText += item.str;
+        pageText += item.hasEOL ? "\n" : " ";
+      }
+      pages.push(pageText.trim());
+    }
+  } finally {
+    await loadingTask.destroy();
+  }
+  return pages.join("\n\n");
 }
 
 function renderImportPreview() {
@@ -775,17 +832,17 @@ function renderImportPreview() {
   document.getElementById("previewCount").textContent = `${state.importItems.length} item(ns)`;
   preview.innerHTML = state.importItems.length ? state.importItems.map((item, index) => `
     <div class="preview-item" data-preview-index="${index}">
-      <input type="text" value="${escapeHtml(item.front)}" aria-label="Pergunta do item ${index + 1}" data-preview-front>
-      <input type="text" value="${escapeHtml(item.back)}" aria-label="Resposta do item ${index + 1}" data-preview-back>
+      <textarea rows="3" aria-label="Pergunta do item ${index + 1}" data-preview-front>${escapeHtml(item.front)}</textarea>
+      <textarea rows="3" aria-label="Resposta do item ${index + 1}" data-preview-back>${escapeHtml(item.back)}</textarea>
       <button class="icon-button" type="button" data-remove-preview aria-label="Remover item ${index + 1}">×</button>
     </div>
   `).join("") : `<div class="empty-state">Nenhum cartão identificado.</div>`;
-  preview.querySelectorAll("[data-preview-front]").forEach((input) => input.addEventListener("input", () => {
-    state.importItems[Number(input.closest("[data-preview-index]").dataset.previewIndex)].front = input.value;
+  preview.querySelectorAll("[data-preview-front]").forEach((textarea) => textarea.addEventListener("input", () => {
+    state.importItems[Number(textarea.closest("[data-preview-index]").dataset.previewIndex)].front = textarea.value;
     updateImportButton();
   }));
-  preview.querySelectorAll("[data-preview-back]").forEach((input) => input.addEventListener("input", () => {
-    state.importItems[Number(input.closest("[data-preview-index]").dataset.previewIndex)].back = input.value;
+  preview.querySelectorAll("[data-preview-back]").forEach((textarea) => textarea.addEventListener("input", () => {
+    state.importItems[Number(textarea.closest("[data-preview-index]").dataset.previewIndex)].back = textarea.value;
     updateImportButton();
   }));
   preview.querySelectorAll("[data-remove-preview]").forEach((button) => button.addEventListener("click", () => {
@@ -797,7 +854,8 @@ function renderImportPreview() {
 
 function updateImportButton() {
   const valid = state.importItems.length > 0 &&
-    state.importItems.every((item) => item.front.trim() && item.back.trim());
+    state.importItems.every((item) => item.front.trim() && item.back.trim()) &&
+    ["txt", "pdf"].includes(state.importFormat);
   document.getElementById("confirmImportButton").disabled = !valid || !state.categories.length || !state.authenticated;
 }
 
@@ -830,6 +888,7 @@ function bindCreateMenu() {
       return;
     }
     state.importItems = [];
+    state.importFormat = null;
     document.getElementById("importForm").reset();
     renderImportPreview();
     openDialog(document.getElementById("importModal"));
@@ -868,18 +927,25 @@ function bindForms() {
 
   document.getElementById("importFile").addEventListener("change", async (event) => {
     const file = event.target.files?.[0];
+    state.importItems = [];
+    state.importFormat = null;
+    renderImportPreview();
     if (!file) return;
-    if (file.size > 2 * 1024 * 1024) {
-      toast("O arquivo deve ter no máximo 2 MB.");
-      event.target.value = "";
-      return;
-    }
     try {
-      state.importItems = parseImportFile(file, await file.text());
+      state.importFormat = getImportFormat(file);
+      if (file.size > 2 * 1024 * 1024) {
+        throw new Error("O arquivo deve ter no máximo 2 MB.");
+      }
+      const text = state.importFormat === "pdf" ? await readPdfText(file) : await file.text();
+      state.importItems = parseFlashcardText(text);
+      if (!state.importItems.length) {
+        throw new Error("Nenhum cartão válido. Use os blocos Pergunta: e Resposta: em cada cartão.");
+      }
       renderImportPreview();
-      if (!state.importItems.length) toast("Nenhum cartão válido foi encontrado.");
     } catch (error) {
       state.importItems = [];
+      state.importFormat = null;
+      event.target.value = "";
       renderImportPreview();
       toast(error instanceof Error ? error.message : "Não foi possível ler o arquivo.");
     }
@@ -889,14 +955,14 @@ function bindForms() {
     event.preventDefault();
     const name = document.getElementById("importDeckName").value.trim();
     const categoryId = document.getElementById("importCategory").value;
-    if (!name || !categoryId || !state.importItems.length) {
-      toast("Informe o nome, a categoria e pelo menos um cartão válido.");
+    if (!name || !categoryId || !state.importItems.length || !["txt", "pdf"].includes(state.importFormat)) {
+      toast("Informe o nome, a categoria e um arquivo TXT ou PDF com cartões válidos.");
       return;
     }
     try {
       const result = await apiRequest(API.decks, {
         method: "POST",
-        body: { name, categoryId, cards: state.importItems },
+        body: { name, categoryId, cards: state.importItems, importFormat: state.importFormat },
       });
       document.getElementById("importModal").close();
       await loadLibrary();

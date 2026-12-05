@@ -49,9 +49,9 @@ Pode criar arquivos de testes dentro da pasta autorizada, respeitando as instru�
 ## FLASHCARDS
 - Criação manual.
 - Validação de perguntas e respostas.
-- Importação CSV.
-- Importação JSON.
-- Importação TXT, se implementada.
+- Importação TXT com perguntas e respostas em várias linhas.
+- Importação PDF com texto selecionável.
+- Rejeição de CSV, JSON, arquivos com extensão incompatível e PDFs sem texto extraível.
 - Pré-visualização.
 - Confirmação de importação.
 - Edição, se implementada.

@@ -532,7 +532,7 @@ button { cursor: pointer; }
   font-size: 0.82rem;
 }
 .preview-item:last-child { border-bottom: 0; }
-.preview-item input { padding: 8px; }
+.preview-item textarea { min-height: 76px; padding: 8px; }
 .preview-item button { width: 34px; height: 34px; }
 
 .category-create {
@@ -877,7 +877,7 @@ footer a {
   .category-create .button { grid-column: 1 / -1; }
   .palette-grid { grid-template-columns: repeat(2, 1fr); }
   .preview-item { grid-template-columns: 1fr auto; }
-  .preview-item input:nth-of-type(2) { grid-column: 1 / -1; grid-row: 2; }
+  .preview-item textarea:nth-of-type(2) { grid-column: 1 / -1; grid-row: 2; }
   .study-panel { padding: 68px 12px 20px; gap: 12px; grid-template-rows: auto minmax(0, 1fr) auto; }
   .study-close { top: 12px; right: 12px; }
   .study-progress { width: calc(100% - 52px); }

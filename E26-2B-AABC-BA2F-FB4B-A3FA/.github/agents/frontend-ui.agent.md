@@ -88,8 +88,9 @@ B) Criar por arquivo:
 - Permitir corrigir ou remover itens antes de importar.
 - Confirmar a criação.
 
-Utilizar formatos estruturados que possam ser lidos sem frameworks, como CSV, JSON e TXT com padrão documentado.
-Não afirmar que PDF ou DOCX são suportados sem implementar e testar sua leitura.
+Aceitar somente arquivos TXT e PDF organizados em blocos `Pergunta:` e `Resposta:`, preservando conteúdo com várias linhas.
+Validar o formato no processamento do arquivo, não apenas no seletor HTML. Não aceitar CSV, JSON ou DOCX.
+PDFs devem ser lidos no navegador sem enviar o arquivo para serviços externos; não afirmar suporte a PDF sem testar a extração de texto.
 
 3. CARTÕES NA PÁGINA PRINCIPAL
 - Exibir os cartões em grupos visuais de cinco.

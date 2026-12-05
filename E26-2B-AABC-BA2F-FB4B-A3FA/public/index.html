@@ -103,11 +103,12 @@
         <button class="close-button" type="button" data-close aria-label="Fechar">×</button>
       </div>
       <div class="import-instructions">
-        <p>Envie um arquivo que já contenha perguntas e respostas. Formatos aceitos: <strong>CSV, JSON e TXT</strong>.</p>
-        <p><strong>CSV:</strong> <code>frente,resposta</code><br><strong>TXT:</strong> uma linha por cartão, separada por <code>|</code>, com padrão <code>pergunta|resposta</code><br><strong>JSON:</strong> um array de objetos <code>{ "frente": "...", "resposta": "..." }</code>.</p>
+        <p>Envie um arquivo TXT ou PDF com texto selecionável, já organizado em perguntas e respostas. Cada cartão deve seguir este padrão:</p>
+        <p><strong>Pergunta:</strong><br>Texto completo da pergunta.<br><br><strong>Resposta:</strong><br>Texto completo da resposta.</p>
+        <p>Repita os blocos para cada cartão. Perguntas e respostas podem ocupar várias linhas.</p>
       </div>
       <label>Arquivo
-        <input id="importFile" type="file" accept=".csv,.json,.txt,text/csv,application/json,text/plain">
+        <input id="importFile" type="file" accept=".txt,.pdf,text/plain,application/pdf">
       </label>
       <label>Categoria
         <select id="importCategory"></select>
