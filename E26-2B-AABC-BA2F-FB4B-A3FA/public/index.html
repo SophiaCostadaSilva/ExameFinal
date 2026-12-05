@@ -1,0 +1,204 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#171218">
+  <title>Memora — Flashcards</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body data-theme="dark" data-palette="bordo">
+  <header class="app-header">
+    <div class="header-inner">
+      <a class="brand" href="/" aria-label="Memora, página inicial">
+        <span class="brand-mark" aria-hidden="true">M</span>
+        <span>Memora</span>
+      </a>
+
+      <nav class="header-actions" aria-label="Navegação principal">
+        <div class="create-wrap">
+          <button class="button button-primary" id="createButton" type="button" aria-haspopup="menu" aria-expanded="false">
+            <span aria-hidden="true">+</span>
+            Criar cartão
+          </button>
+          <div class="action-menu" id="createMenu" role="menu" hidden>
+            <button type="button" role="menuitem" data-open-manual>Manual</button>
+            <button type="button" role="menuitem" data-open-import>Por arquivo</button>
+          </div>
+        </div>
+        <button class="icon-button" id="categoriesButton" type="button" aria-label="Abrir categorias" title="Categorias">
+          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 7.5h7l2 2h9v9.5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7.5Zm0 0V5a2 2 0 0 1 2-2h5l2 2h5a2 2 0 0 1 2 2v2.5"/></svg>
+        </button>
+        <button class="icon-button" id="settingsButton" type="button" aria-label="Abrir configurações" title="Configurações">
+          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 15.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Z"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.88l.06.06-1.86 1.86-.06-.06A1.7 1.7 0 0 0 16 18.4a1.7 1.7 0 0 0-1 1.55V20h-2.63v-.09A1.7 1.7 0 0 0 11.2 18.4a1.7 1.7 0 0 0-1.88.34l-.06.06-1.86-1.86.06-.06A1.7 1.7 0 0 0 7.8 15a1.7 1.7 0 0 0-1.55-1H6v-2.63h.25A1.7 1.7 0 0 0 7.8 10.2a1.7 1.7 0 0 0-.34-1.88l-.06-.06L9.26 6.4l.06.06A1.7 1.7 0 0 0 11.2 6.1a1.7 1.7 0 0 0-1.55-1.55V4.46H15v.09A1.7 1.7 0 0 0 16.17 6.1a1.7 1.7 0 0 0 1.88-.34l.06-.06 1.86 1.86-.06.06A1.7 1.7 0 0 0 19.57 9.5a1.7 1.7 0 0 0 1.55 1H21v2.63h-.09A1.7 1.7 0 0 0 19.4 15Z"/></svg>
+        </button>
+        <a class="discord-profile" id="discordProfile" href="/api/auth/discord">
+          <span class="avatar" id="discordAvatar" aria-hidden="true">S</span>
+          <span class="profile-copy">
+            <strong id="discordUsername">Entrar com Discord</strong>
+            <small id="discordUserId">OAuth2</small>
+          </span>
+        </a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="app-main">
+    <section class="study-summary" aria-labelledby="studyTitle">
+      <div>
+        <p class="eyebrow">Sessão de hoje</p>
+        <h1 id="studyTitle">Pronto para revisar?</h1>
+        <p id="dueSummary">Carregando cartões pendentes...</p>
+      </div>
+      <button class="button button-accent" id="startStudyButton" type="button">Começar revisão</button>
+    </section>
+
+    <div class="toolbar">
+      <div>
+        <p class="eyebrow">Sua biblioteca</p>
+        <h2>Baralhos</h2>
+      </div>
+      <label class="search-box">
+        <span class="sr-only">Pesquisar cartões</span>
+        <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="m16 16 4 4"/></svg>
+        <input id="searchInput" type="search" placeholder="Pesquisar">
+      </label>
+    </div>
+
+    <nav class="category-tabs" id="categoryTabs" aria-label="Filtrar por categoria"></nav>
+    <section id="deckGroups" class="deck-groups" aria-live="polite"></section>
+  </main>
+
+  <div class="toast-region" id="toastRegion" role="status" aria-live="polite"></div>
+
+  <dialog class="modal" id="manualModal" aria-labelledby="manualTitle">
+    <form class="modal-panel" id="manualForm">
+      <div class="modal-header">
+        <div><p class="eyebrow">Novo cartão</p><h2 id="manualTitle">Criar manualmente</h2></div>
+        <button class="close-button" type="button" data-close aria-label="Fechar">×</button>
+      </div>
+      <label>Categoria
+        <select id="manualCategory" required></select>
+      </label>
+      <label>Pergunta / frente
+        <textarea id="manualFront" rows="4" maxlength="1000" required placeholder="Digite a pergunta"></textarea>
+      </label>
+      <label>Resposta / verso
+        <textarea id="manualBack" rows="5" maxlength="2000" required placeholder="Digite a resposta"></textarea>
+      </label>
+      <div class="modal-actions">
+        <button class="button button-secondary" type="button" data-close>Cancelar</button>
+        <button class="button button-primary" type="submit">Salvar cartão</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog class="modal" id="importModal" aria-labelledby="importTitle">
+    <form class="modal-panel wide" id="importForm">
+      <div class="modal-header">
+        <div><p class="eyebrow">Importação</p><h2 id="importTitle">Criar por arquivo</h2></div>
+        <button class="close-button" type="button" data-close aria-label="Fechar">×</button>
+      </div>
+      <div class="import-instructions">
+        <p>Envie um arquivo que já contenha perguntas e respostas. Formatos aceitos: <strong>CSV, JSON e TXT</strong>.</p>
+        <p><strong>CSV:</strong> <code>frente,resposta</code><br><strong>TXT:</strong> uma linha por cartão, separada por <code>|</code>, com padrão <code>pergunta|resposta</code><br><strong>JSON:</strong> um array de objetos <code>{ "frente": "...", "resposta": "..." }</code>.</p>
+      </div>
+      <label>Arquivo
+        <input id="importFile" type="file" accept=".csv,.json,.txt,text/csv,application/json,text/plain">
+      </label>
+      <label>Categoria
+        <select id="importCategory"></select>
+      </label>
+      <div class="preview-wrap">
+        <div class="preview-header"><strong>Prévia dos cartões</strong><span id="previewCount">0 itens</span></div>
+        <div id="importPreview" class="import-preview"></div>
+      </div>
+      <div class="modal-actions">
+        <button class="button button-secondary" type="button" data-close>Cancelar</button>
+        <button class="button button-primary" id="confirmImportButton" type="submit" disabled>Importar cartões</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog class="modal" id="categoriesModal" aria-labelledby="categoriesTitle">
+    <div class="modal-panel wide">
+      <div class="modal-header">
+        <div><p class="eyebrow">Organização</p><h2 id="categoriesTitle">Categorias</h2></div>
+        <button class="close-button" type="button" data-close aria-label="Fechar">×</button>
+      </div>
+      <form class="category-create" id="categoryForm">
+        <label>Nome<input id="categoryName" type="text" maxlength="40" required placeholder="Ex.: Biologia"></label>
+        <label>Cor<input id="categoryColor" type="color" value="#a64d79"></label>
+        <label>Ícone
+          <select id="categoryIcon">
+            <option value="book">Livro</option><option value="science">Ciência</option><option value="language">Idioma</option>
+            <option value="code">Código</option><option value="history">História</option><option value="star">Estrela</option>
+          </select>
+        </label>
+        <button class="button button-primary" type="submit">Criar</button>
+      </form>
+      <div id="categoryList" class="category-list"></div>
+    </div>
+  </dialog>
+
+  <dialog class="modal" id="settingsModal" aria-labelledby="settingsTitle">
+    <div class="modal-panel">
+      <div class="modal-header">
+        <div><p class="eyebrow">Personalização</p><h2 id="settingsTitle">Aparência</h2></div>
+        <button class="close-button" type="button" data-close aria-label="Fechar">×</button>
+      </div>
+      <fieldset class="setting-group">
+        <legend>Tema</legend>
+        <div class="segmented" id="themeOptions">
+          <button type="button" data-theme-choice="dark">Escuro</button>
+          <button type="button" data-theme-choice="light">Claro</button>
+        </div>
+      </fieldset>
+      <fieldset class="setting-group">
+        <legend>Combinação de cores</legend>
+        <div class="palette-grid" id="paletteGrid"></div>
+      </fieldset>
+    </div>
+  </dialog>
+
+  <dialog class="modal card-modal" id="studyModal" aria-labelledby="studyCardFront">
+    <div class="study-panel">
+      <button class="close-button study-close" type="button" data-close aria-label="Fechar revisão">×</button>
+      <div class="study-progress">
+        <span id="studyProgressText">1 de 1</span>
+        <div class="progress-track"><div id="studyProgressBar"></div></div>
+      </div>
+      <button class="flashcard" id="flashcard" type="button" aria-label="Virar cartão">
+        <span class="flashcard-inner">
+          <span class="flashcard-face flashcard-front">
+            <span class="card-kicker" id="studyCardCategory">Categoria</span>
+            <strong id="studyCardFront">Pergunta</strong>
+            <small>Clique para revelar a resposta</small>
+          </span>
+          <span class="flashcard-face flashcard-back">
+            <span class="card-kicker">Resposta</span>
+            <strong id="studyCardBack">Resposta</strong>
+          </span>
+        </span>
+      </button>
+      <div class="review-actions" aria-label="Avaliar cartão">
+        <button class="review-button difficult" type="button" data-rating="difficult">Difícil</button>
+        <button class="review-button good" type="button" data-rating="good">Bom</button>
+        <button class="review-button easy" type="button" data-rating="easy">Fácil</button>
+      </div>
+      <button class="icon-button delete-card-button" id="deleteStudyCard" type="button" aria-label="Excluir cartão" title="Excluir cartão">
+        <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v5m4-5v5"/></svg>
+      </button>
+    </div>
+  </dialog>
+
+  <footer id="projectFooter">
+    Chave Única de Auditoria: <code>E26-2B-AABC-BA2F-FB4B-A3FA</code> · Projeto #16 ·
+    <a href="/termos.html">Termos de Serviço</a> ·
+    <a href="/privacidade.html">Política de Privacidade</a> ·
+    <a href="https://projeto-e26-2b-aabc-ba2f-fb4b-a3fa.pages.dev">Cloudflare Pages</a> · Licenciado sob MIT
+  </footer>
+
+  <script src="/app.js"></script>
+</body>
+</html>
