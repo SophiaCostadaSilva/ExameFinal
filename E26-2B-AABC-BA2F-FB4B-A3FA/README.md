@@ -5,8 +5,6 @@
 - **Turma:** 2B
 - **Chave Única:** `E26-2B-AABC-BA2F-FB4B-A3FA`
 - **URL_CLOUDFLARE:** `https://projeto-e26-2b-aabc-ba2f-fb4b-a3fa.pages.dev`
-- **Termos de Serviço:** `https://projeto-e26-2b-aabc-ba2f-fb4b-a3fa.pages.dev/termos.html`
-- **Política de Privacidade:** `https://projeto-e26-2b-aabc-ba2f-fb4b-a3fa.pages.dev/privacidade.html`
 
 ---
 
