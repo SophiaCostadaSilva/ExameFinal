@@ -35,6 +35,11 @@ const state = {
   importItems: [],
   studyQueue: [],
   studyIndex: 0,
+  studyReviewedIds: new Set(),
+  studyReviewSubmitting: false,
+  studyComplete: false,
+  studySwipeStart: null,
+  ignoreFlashcardClickUntil: 0,
   addToDeckId: null,
   editCardId: null,
 };
@@ -70,6 +75,7 @@ function normalizeCard(card) {
     createdAt: card.created_at || card.createdAt,
     lastReviewedAt: card.last_reviewed_at || card.lastReviewedAt,
     nextReviewAt: card.next_review_at || card.nextReviewAt,
+    lastRating: card.last_rating || card.lastRating || null,
     intervalDays: Number(card.interval_days ?? card.intervalDays ?? 0),
     easeFactor: Number(card.ease_factor ?? card.easeFactor ?? 2.5),
     reviewCount: Number(card.review_count ?? card.reviewCount ?? 0),
@@ -344,17 +350,22 @@ function renderDeckGroups() {
         </div>
       </div>
       <div class="deck-grid">
-        ${visibleCards.length ? visibleCards.map((card, index) => `
-          <article class="deck-card" style="--category-color:${escapeHtml(category?.color || deck.categoryColor)}">
-            <span class="deck-card-index">Cartão ${currentPage * pageSize + index + 1}</span>
-            <button class="deck-card-open" type="button" data-study-card="${escapeHtml(card.id)}">${escapeHtml(card.front)}</button>
-            <span class="deck-card-meta">${nextReviewLabel(card.nextReviewAt)}</span>
-            <div class="card-actions">
-              <button type="button" data-edit-card="${escapeHtml(card.id)}">Editar</button>
-              <button type="button" data-delete-card="${escapeHtml(card.id)}">Excluir</button>
-            </div>
-          </article>
-        `).join("") : `<div class="empty-state deck-empty">Este conjunto ainda não tem cartões.</div>`}
+        ${visibleCards.length ? visibleCards.map((card, index) => {
+          const rating = ["difficult", "good", "easy"].includes(card.lastRating) ? card.lastRating : null;
+          const ratingText = rating ? `Última avaliação: ${ratingLabel(rating)}` : "";
+          return `
+            <article class="deck-card" style="--category-color:${escapeHtml(category?.color || deck.categoryColor)}">
+              <span class="deck-card-index">Cartão ${currentPage * pageSize + index + 1}</span>
+              ${rating ? `<span class="deck-card-rating-dot difficulty-${rating}" role="img" aria-label="${ratingText}" title="${ratingText}"></span>` : ""}
+              <button class="deck-card-open" type="button" data-study-card="${escapeHtml(card.id)}">${escapeHtml(card.front)}</button>
+              <span class="deck-card-meta">${nextReviewLabel(card.nextReviewAt)}</span>
+              <div class="card-actions">
+                <button type="button" data-edit-card="${escapeHtml(card.id)}">Editar</button>
+                <button type="button" data-delete-card="${escapeHtml(card.id)}">Excluir</button>
+              </div>
+            </article>
+          `;
+        }).join("") : `<div class="empty-state deck-empty">Este conjunto ainda não tem cartões.</div>`}
       </div>
       ${pageCount > 1 ? `<div class="deck-pagination">${Array.from({ length: pageCount }, (_, index) =>
         `<button type="button" class="${index === currentPage ? "active" : ""}" data-deck-page="${escapeHtml(deck.id)}" data-page="${index}" aria-label="Página ${index + 1}">${index + 1}</button>`
@@ -421,19 +432,122 @@ function refreshAll() {
 function renderStudyCard() {
   const card = state.cards.find((item) => item.id === state.studyQueue[state.studyIndex]);
   if (!card) {
-    document.getElementById("studyModal").close();
+    showStudyCompletion();
     return;
   }
+  state.studyComplete = false;
+  document.getElementById("studyStage").hidden = false;
+  document.getElementById("reviewActions").hidden = false;
+  document.getElementById("studyCompletion").hidden = true;
   const category = state.categories.find((item) => item.id === card.categoryId);
   const flashcard = document.getElementById("flashcard");
   flashcard.classList.remove("flipped");
+  flashcard.setAttribute("aria-pressed", "false");
   document.querySelectorAll("[data-rating]").forEach((button) => { button.disabled = true; });
   document.getElementById("studyCardCategory").textContent = category?.name || "Conjunto";
   document.getElementById("studyCardFront").textContent = card.front;
   document.getElementById("studyCardBack").textContent = card.back;
-  document.getElementById("studyProgressText").textContent = `${state.studyIndex + 1} de ${state.studyQueue.length}`;
-  document.getElementById("studyProgressBar").style.width =
-    `${((state.studyIndex + 1) / state.studyQueue.length) * 100}%`;
+  updateStudyNavigation();
+  updateStudyProgress();
+}
+
+function updateStudyNavigation() {
+  document.getElementById("studyPrevious").disabled =
+    state.studyIndex === 0 || state.studyReviewSubmitting;
+  document.getElementById("studyNext").disabled =
+    state.studyIndex === state.studyQueue.length - 1 || state.studyReviewSubmitting;
+}
+
+function updateStudyProgress() {
+  const total = state.studyQueue.length;
+  const position = state.studyComplete ? total : Math.min(state.studyIndex + 1, total);
+  const percent = total ? Math.round((position / total) * 100) : 0;
+  document.getElementById("studyProgressText").textContent = `${position} de ${total}`;
+  document.getElementById("studyReviewedText").textContent =
+    `${state.studyReviewedIds.size} revisado${state.studyReviewedIds.size === 1 ? "" : "s"}`;
+  document.getElementById("studyProgressBar").style.width = `${percent}%`;
+  document.getElementById("studyProgressTrack").setAttribute("aria-valuenow", String(percent));
+}
+
+function showStudyCompletion() {
+  state.studyComplete = true;
+  document.getElementById("studyStage").hidden = true;
+  document.getElementById("reviewActions").hidden = true;
+  document.getElementById("studyCompletion").hidden = false;
+  const reviewed = state.studyReviewedIds.size;
+  document.getElementById("studyCompletionSummary").textContent =
+    `Você revisou ${reviewed} ${reviewed === 1 ? "cartão" : "cartões"} nesta sessão.`;
+  updateStudyProgress();
+}
+
+function flipStudyCard() {
+  if (state.studyComplete || state.studyReviewSubmitting) return;
+  const flashcard = document.getElementById("flashcard");
+  const flipped = flashcard.classList.toggle("flipped");
+  flashcard.setAttribute("aria-pressed", String(flipped));
+  document.querySelectorAll("[data-rating]").forEach((button) => {
+    button.disabled = !flipped || state.studyReviewSubmitting;
+  });
+}
+
+function navigateStudy(step) {
+  if (state.studyReviewSubmitting || state.studyComplete) return;
+  const nextIndex = state.studyIndex + step;
+  if (nextIndex < 0 || nextIndex >= state.studyQueue.length) return;
+  state.studyIndex = nextIndex;
+  renderStudyCard();
+}
+
+function nextUnreviewedStudyIndex() {
+  const total = state.studyQueue.length;
+  for (let offset = 1; offset <= total; offset += 1) {
+    const index = (state.studyIndex + offset) % total;
+    if (!state.studyReviewedIds.has(state.studyQueue[index])) return index;
+  }
+  return -1;
+}
+
+function isStudyTypingTarget(target) {
+  return target instanceof Element &&
+    (target.matches("input, textarea, select") ||
+      (target instanceof HTMLElement && target.isContentEditable) ||
+      Boolean(target.closest('[contenteditable="true"]')));
+}
+
+function handleStudyKeydown(event) {
+  const modal = document.getElementById("studyModal");
+  if (!modal.open || isStudyTypingTarget(event.target)) return;
+  if (event.key === "ArrowRight") {
+    event.preventDefault();
+    navigateStudy(1);
+    return;
+  }
+  if (event.key === "ArrowLeft") {
+    event.preventDefault();
+    navigateStudy(-1);
+    return;
+  }
+  if ((event.key === " " || event.key === "Enter") &&
+      !(event.target instanceof Element && event.target.closest("button, a"))) {
+    event.preventDefault();
+    flipStudyCard();
+  }
+}
+
+function handleStudyPointerDown(event) {
+  if (event.pointerType !== "touch") return;
+  state.studySwipeStart = { x: event.clientX, y: event.clientY };
+}
+
+function handleStudyPointerUp(event) {
+  const start = state.studySwipeStart;
+  state.studySwipeStart = null;
+  if (!start || event.pointerType !== "touch") return;
+  const deltaX = event.clientX - start.x;
+  const deltaY = event.clientY - start.y;
+  if (Math.abs(deltaX) < 48 || Math.abs(deltaX) < Math.abs(deltaY) * 1.25) return;
+  state.ignoreFlashcardClickUntil = Date.now() + 400;
+  navigateStudy(deltaX < 0 ? 1 : -1);
 }
 
 function openStudy(cardIds) {
@@ -444,28 +558,53 @@ function openStudy(cardIds) {
   }
   state.studyQueue = ids;
   state.studyIndex = 0;
+  state.studyReviewedIds = new Set();
+  state.studyReviewSubmitting = false;
+  state.studyComplete = false;
+  state.studySwipeStart = null;
   renderStudyCard();
   openDialog(document.getElementById("studyModal"));
 }
 
 async function rateCurrentCard(rating) {
   const cardId = state.studyQueue[state.studyIndex];
-  if (!cardId) return;
+  if (!cardId || state.studyReviewSubmitting || state.studyComplete ||
+      !document.getElementById("flashcard").classList.contains("flipped")) return;
+  state.studyReviewSubmitting = true;
+  updateStudyNavigation();
+  document.querySelectorAll("[data-rating]").forEach((button) => { button.disabled = true; });
+  let review;
   try {
-    await apiRequest(`/api/cards/${encodeURIComponent(cardId)}/review`, {
+    const result = await apiRequest(`/api/cards/${encodeURIComponent(cardId)}/review`, {
       method: "POST",
       body: { rating },
     });
-    toast(`Avaliação "${ratingLabel(rating)}" salva.`);
-    if (state.studyIndex < state.studyQueue.length - 1) {
-      state.studyIndex += 1;
-      renderStudyCard();
-    } else {
-      document.getElementById("studyModal").close();
-    }
+    review = result.review;
+    if (!review || review.rating !== rating) throw new Error("O servidor não confirmou a avaliação.");
+  } catch (error) {
+    state.studyReviewSubmitting = false;
+    updateStudyNavigation();
+    const flipped = document.getElementById("flashcard").classList.contains("flipped");
+    document.querySelectorAll("[data-rating]").forEach((button) => { button.disabled = !flipped; });
+    toast(error.message);
+    return;
+  }
+
+  state.studyReviewSubmitting = false;
+  state.studyReviewedIds.add(cardId);
+  updateStudyProgress();
+  toast(`Avaliação "${ratingLabel(rating)}" salva.`);
+  const nextIndex = nextUnreviewedStudyIndex();
+  if (nextIndex < 0) {
+    showStudyCompletion();
+  } else {
+    state.studyIndex = nextIndex;
+    renderStudyCard();
+  }
+  try {
     await loadLibrary();
   } catch (error) {
-    toast(error.message);
+    toast(`Avaliação salva, mas a biblioteca não pôde ser atualizada: ${error.message}`);
   }
 }
 
@@ -806,13 +945,14 @@ function bindForms() {
 
   document.getElementById("categoryForm").addEventListener("submit", async (event) => {
     event.preventDefault();
+    const form = event.currentTarget;
     const name = document.getElementById("categoryName").value.trim();
     const color = document.getElementById("categoryColor").value;
     const icon = document.getElementById("categoryIcon").value;
     if (!name) return;
     try {
       await apiRequest(API.categories, { method: "POST", body: { name, color, icon } });
-      event.currentTarget.reset();
+      form.reset();
       await loadLibrary();
       toast("Categoria criada.");
     } catch (error) {
@@ -836,16 +976,22 @@ function bindGlobalActions() {
     renderDeckGroups();
   });
   document.getElementById("startStudyButton").addEventListener("click", () => openStudy(state.dueIds));
-  document.getElementById("flashcard").addEventListener("click", (event) => {
-    const flipped = event.currentTarget.classList.toggle("flipped");
-    document.querySelectorAll("[data-rating]").forEach((button) => { button.disabled = !flipped; });
+  const flashcard = document.getElementById("flashcard");
+  flashcard.addEventListener("click", () => {
+    if (Date.now() < state.ignoreFlashcardClickUntil) return;
+    flipStudyCard();
   });
+  flashcard.addEventListener("pointerdown", handleStudyPointerDown);
+  flashcard.addEventListener("pointerup", handleStudyPointerUp);
+  flashcard.addEventListener("pointercancel", () => { state.studySwipeStart = null; });
+  document.getElementById("studyPrevious").addEventListener("click", () => navigateStudy(-1));
+  document.getElementById("studyNext").addEventListener("click", () => navigateStudy(1));
+  document.getElementById("studyBackToLibrary").addEventListener("click", () => {
+    document.getElementById("studyModal").close();
+  });
+  document.addEventListener("keydown", handleStudyKeydown);
   document.querySelectorAll("[data-rating]").forEach((button) =>
     button.addEventListener("click", () => rateCurrentCard(button.dataset.rating)));
-  document.getElementById("deleteStudyCard").addEventListener("click", () => {
-    const cardId = state.studyQueue[state.studyIndex];
-    if (cardId) deleteCard(cardId);
-  });
   document.querySelectorAll("[data-theme-choice]").forEach((button) => button.addEventListener("click", () => {
     state.preferences.theme = button.dataset.themeChoice;
     applyPreferences();

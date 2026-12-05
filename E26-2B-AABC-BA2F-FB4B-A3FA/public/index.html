@@ -203,30 +203,42 @@
     <div class="study-panel">
       <button class="close-button study-close" type="button" data-close aria-label="Fechar revisão">×</button>
       <div class="study-progress">
-        <span id="studyProgressText">1 de 1</span>
-        <div class="progress-track"><div id="studyProgressBar"></div></div>
+        <div class="study-progress-labels">
+          <span id="studyProgressText">1 de 1</span>
+          <span id="studyReviewedText">0 revisados</span>
+        </div>
+        <div class="progress-track" id="studyProgressTrack" role="progressbar" aria-label="Progresso do estudo" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+          <div id="studyProgressBar"></div>
+        </div>
       </div>
-      <button class="flashcard" id="flashcard" type="button" aria-label="Virar cartão">
-        <span class="flashcard-inner">
-          <span class="flashcard-face flashcard-front">
-            <span class="card-kicker" id="studyCardCategory">Categoria</span>
-            <strong id="studyCardFront">Pergunta</strong>
-            <small>Clique para revelar a resposta</small>
+      <div class="study-stage" id="studyStage">
+        <button class="study-nav" id="studyPrevious" type="button" aria-label="Cartão anterior" disabled>←</button>
+        <button class="flashcard" id="flashcard" type="button" aria-label="Virar cartão" aria-pressed="false">
+          <span class="flashcard-inner">
+            <span class="flashcard-face flashcard-front">
+              <span class="card-kicker" id="studyCardCategory">Categoria</span>
+              <strong id="studyCardFront">Pergunta</strong>
+              <small>Clique para revelar a resposta</small>
+            </span>
+            <span class="flashcard-face flashcard-back">
+              <span class="card-kicker">Resposta</span>
+              <strong id="studyCardBack">Resposta</strong>
+            </span>
           </span>
-          <span class="flashcard-face flashcard-back">
-            <span class="card-kicker">Resposta</span>
-            <strong id="studyCardBack">Resposta</strong>
-          </span>
-        </span>
-      </button>
-      <div class="review-actions" aria-label="Avaliar cartão">
+        </button>
+        <button class="study-nav" id="studyNext" type="button" aria-label="Próximo cartão" disabled>→</button>
+      </div>
+      <div class="review-actions" id="reviewActions" aria-label="Avaliar cartão">
         <button class="review-button difficult" type="button" data-rating="difficult">Difícil</button>
         <button class="review-button good" type="button" data-rating="good">Bom</button>
         <button class="review-button easy" type="button" data-rating="easy">Fácil</button>
       </div>
-      <button class="icon-button delete-card-button" id="deleteStudyCard" type="button" aria-label="Excluir cartão" title="Excluir cartão">
-        <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v5m4-5v5"/></svg>
-      </button>
+      <section class="study-completion" id="studyCompletion" aria-live="polite" hidden>
+        <p class="eyebrow">Sessão concluída</p>
+        <h2>Parabéns! Você terminou este conjunto.</h2>
+        <p id="studyCompletionSummary"></p>
+        <button class="button button-primary" id="studyBackToLibrary" type="button">Voltar à biblioteca</button>
+      </section>
     </div>
   </dialog>
 
